@@ -82,18 +82,23 @@ export function createCinemaScreen(webglScene, cssLayerEl, videoElement, callbac
   hitPlane.userData = { isScreenSurface: true };
   webglScene.add(hitPlane);
 
-  // 4. Direct 3D-to-2D Projected YouTube Container (immune to Chromium OOPIF CSS3D perspective bugs!)
+  // 4. Exact 3D Homography Projected YouTube Container (width 800x450, origin 0 0)
+  // Renders true perspective skew from side & under-screen angles with zero black corner gaps!
+  const SRC_W = 800;
+  const SRC_H = 450;
   const cssWrapper = document.createElement('div');
   cssWrapper.style.position = 'absolute';
   cssWrapper.style.left = '0px';
   cssWrapper.style.top = '0px';
-  cssWrapper.style.width = '640px';
-  cssWrapper.style.height = '360px';
+  cssWrapper.style.width = `${SRC_W}px`;
+  cssWrapper.style.height = `${SRC_H}px`;
+  cssWrapper.style.transformOrigin = '0 0';
   cssWrapper.style.background = '#000';
   cssWrapper.style.overflow = 'hidden';
   cssWrapper.style.visibility = 'hidden';
   cssWrapper.style.opacity = '0';
   cssWrapper.style.pointerEvents = 'none';
+  cssWrapper.style.willChange = 'transform';
 
   const ytMount = document.createElement('div');
   ytMount.id = 'yt-player-mount';
@@ -111,7 +116,48 @@ export function createCinemaScreen(webglScene, cssLayerEl, videoElement, callbac
   ];
   const tmpCamSpace = new THREE.Vector3();
   const tmpProj = new THREE.Vector3();
-  let lastBoxKey = '';
+  let lastTransformKey = '';
+
+  function computeHomographyMatrix3d(w, h, p0, p1, p2, p3) {
+    // M = [p1, p3, p0]
+    const x0 = p0.x, y0 = p0.y;
+    const x1 = p1.x, y1 = p1.y;
+    const x2 = p2.x, y2 = p2.y;
+    const x3 = p3.x, y3 = p3.y;
+
+    // adj(M) * [x2, y2, 1]^T
+    const a = (y3 - y0) * x2 + (x0 - x3) * y2 + (x3 * y0 - x0 * y3);
+    const b = (y0 - y1) * x2 + (x1 - x0) * y2 + (x0 * y1 - x1 * y0);
+    const d = (y1 - y3) * x2 + (x3 - x1) * y2 + (x1 * y3 - x3 * y1);
+    const c = -d;
+
+    if (Math.abs(c) < 1e-5 || Math.abs(a) < 1e-5 || Math.abs(b) < 1e-5) {
+      return null;
+    }
+
+    const col3x = c * x0;
+    const col3y = c * y0;
+    const col3z = c;
+
+    const col1x = (a * x1 - col3x) / w;
+    const col1y = (a * y1 - col3y) / w;
+    const col1z = (a - col3z) / w;
+
+    const col2x = (b * x3 - col3x) / h;
+    const col2y = (b * y3 - col3y) / h;
+    const col2z = (b - col3z) / h;
+
+    const inv = 1 / col3z;
+    const m00 = col1x * inv, m10 = col1y * inv, m20 = col1z * inv;
+    const m01 = col2x * inv, m11 = col2y * inv, m21 = col2z * inv;
+    const m02 = col3x * inv, m12 = col3y * inv;
+
+    if (!Number.isFinite(m00) || !Number.isFinite(m11) || !Number.isFinite(m20) || !Number.isFinite(m21)) {
+      return null;
+    }
+
+    return `matrix3d(${m00.toFixed(5)}, ${m10.toFixed(5)}, 0, ${m20.toFixed(7)}, ${m01.toFixed(5)}, ${m11.toFixed(5)}, 0, ${m21.toFixed(7)}, 0, 0, 1, 0, ${m02.toFixed(2)}, ${m12.toFixed(2)}, 0, 1)`;
+  }
 
   // Synchronized Playback State
   const state = {
@@ -261,21 +307,26 @@ export function createCinemaScreen(webglScene, cssLayerEl, videoElement, callbac
     if (state.mode !== 'youtube') {
       cssWrapper.style.visibility = 'hidden';
       cssWrapper.style.opacity = '0';
-      lastBoxKey = '';
+      cssWrapper.style.transform = '';
+      lastTransformKey = '';
     }
     callbacks.onStateChanged && callbacks.onStateChanged(getSyncState());
   }
 
-  // Project the 4 3D corners of the cinema screen into exact 2D viewport coordinates every frame
+  function hideOverlay() {
+    if (cssWrapper.style.visibility !== 'hidden') {
+      cssWrapper.style.visibility = 'hidden';
+      cssWrapper.style.opacity = '0';
+    }
+  }
+
+  // Exact 8-DOF projective homography mapping the YouTube quad onto the 3D cinema screen
   function updateProjection(camera) {
     if (state.mode !== 'youtube') return;
 
-    // Hide when player is out in the foyer behind the dividing wall
-    if (camera.position.z > WORLD.DOOR_Z + 0.6) {
-      if (cssWrapper.style.visibility !== 'hidden') {
-        cssWrapper.style.visibility = 'hidden';
-        cssWrapper.style.opacity = '0';
-      }
+    // Hide cleanly when inside either side room or behind the screen plane
+    if (Math.abs(camera.position.x) > WORLD.HALL_HALF_W + 0.25 || camera.position.z < WORLD.SCREEN_Z + 0.15) {
+      hideOverlay();
       return;
     }
 
@@ -283,53 +334,51 @@ export function createCinemaScreen(webglScene, cssLayerEl, videoElement, callbac
     const vh = window.innerHeight;
     const pts = [];
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    let cx = 0, cy = 0;
 
     for (let i = 0; i < 4; i++) {
       tmpCamSpace.copy(screenCorners[i]).applyMatrix4(camera.matrixWorldInverse);
-      // If any corner is behind the camera plane, screen isn't cleanly facing us
-      if (tmpCamSpace.z > -0.25) {
-        if (cssWrapper.style.visibility !== 'hidden') {
-          cssWrapper.style.visibility = 'hidden';
-          cssWrapper.style.opacity = '0';
-        }
+      if (tmpCamSpace.z > -0.08) {
+        hideOverlay();
         return;
       }
       tmpProj.copy(screenCorners[i]).project(camera);
       const sx = (tmpProj.x * 0.5 + 0.5) * vw;
       const sy = (-tmpProj.y * 0.5 + 0.5) * vh;
       pts.push({ x: sx, y: sy });
+      cx += sx;
+      cy += sy;
       if (sx < minX) minX = sx;
       if (sy < minY) minY = sy;
       if (sx > maxX) maxX = sx;
       if (sy > maxY) maxY = sy;
     }
 
-    const left = Math.round(minX);
-    const top = Math.round(minY);
-    const width = Math.max(1, Math.round(maxX - minX));
-    const height = Math.max(1, Math.round(maxY - minY));
-
-    if (width < 8 || height < 8 || maxX < 0 || minX > vw || maxY < 0 || minY > vh) {
-      if (cssWrapper.style.visibility !== 'hidden') {
-        cssWrapper.style.visibility = 'hidden';
-        cssWrapper.style.opacity = '0';
-      }
+    if (maxX - minX < 10 || maxY - minY < 10 || maxX < 0 || minX > vw || maxY < 0 || minY > vh) {
+      hideOverlay();
       return;
     }
 
-    // Exact 4-corner polygon clip-path inside the bounding box for angled viewing
-    const poly = pts
-      .map((p) => `${(((p.x - left) / width) * 100).toFixed(2)}% ${(((p.y - top) / height) * 100).toFixed(2)}%`)
-      .join(', ');
-    const key = `${left},${top},${width},${height}|${poly}`;
+    // Expand corners slightly outward from centroid (1.5px) to seal hairline cracks against WebGL bezel
+    cx *= 0.25;
+    cy *= 0.25;
+    for (let i = 0; i < 4; i++) {
+      const dx = pts[i].x - cx;
+      const dy = pts[i].y - cy;
+      const len = Math.hypot(dx, dy) || 1;
+      pts[i].x += (dx / len) * 1.6;
+      pts[i].y += (dy / len) * 1.6;
+    }
 
-    if (key !== lastBoxKey) {
-      lastBoxKey = key;
-      cssWrapper.style.left = `${left}px`;
-      cssWrapper.style.top = `${top}px`;
-      cssWrapper.style.width = `${width}px`;
-      cssWrapper.style.height = `${height}px`;
-      cssWrapper.style.clipPath = `polygon(${poly})`;
+    const mStr = computeHomographyMatrix3d(SRC_W, SRC_H, pts[0], pts[1], pts[2], pts[3]);
+    if (!mStr) {
+      hideOverlay();
+      return;
+    }
+
+    if (mStr !== lastTransformKey) {
+      lastTransformKey = mStr;
+      cssWrapper.style.transform = mStr;
     }
     if (cssWrapper.style.visibility !== 'visible') {
       cssWrapper.style.visibility = 'visible';

@@ -3,8 +3,8 @@ import { WORLD, getFloorHeightAt } from './config.js';
 
 export function createPlayerController(camera, domElement, world, callbacks) {
   const pos = new THREE.Vector3(WORLD.SPAWN.x, 0, WORLD.SPAWN.z);
-  let yaw = WORLD.SPAWN.yaw;   // 0 = looking along -Z toward Salon 04 screen
-  let pitch = -0.04;
+  let yaw = WORLD.SPAWN.yaw;
+  let pitch = -0.05;
   let targetFov = camera.fov || 72;
 
   const keys = new Set();
@@ -13,18 +13,23 @@ export function createPlayerController(camera, domElement, world, callbacks) {
   let lastMouseX = 0;
   let lastMouseY = 0;
 
-  let seatedSeat = null;
+  let seatedSeat = null;     // Cinema hall seat
+  let seatedUnoSeat = null;  // UNO card table seat
   let cinemaMode = false;
+
+  // Jump physics
+  let velY = 0;
+  let isGrounded = true;
+
   let bobTimer = 0;
   let stepAccum = 0;
-  let lastZone = 'foyer'; // 'foyer' | 'hall'
+  let lastZone = 'hall'; // 'hall' | 'bufe' | 'uno'
 
   const raycaster = new THREE.Raycaster();
-  raycaster.far = 3.9;
+  raycaster.far = 4.2;
   const centerNDC = new THREE.Vector2(0, 0);
   let currentInteract = null;
 
-  // Input listeners
   function isInputBlocked() {
     return callbacks.isModalOpen && callbacks.isModalOpen();
   }
@@ -38,8 +43,13 @@ export function createPlayerController(camera, domElement, world, callbacks) {
     if (isInputBlocked()) return;
     if (!isLocked) {
       if (e.button === 0) {
-        // Request pointer lock on canvas click, also allow drag fallback
-        domElement.requestPointerLock && domElement.requestPointerLock();
+        // When seated at UNO table, keep cursor unlocked for clicking cards; allow right/drag look!
+        if (!seatedUnoSeat && domElement.requestPointerLock) {
+          try {
+            const p = domElement.requestPointerLock();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch {}
+        }
         isDragging = true;
         lastMouseX = e.clientX;
         lastMouseY = e.clientY;
@@ -78,9 +88,16 @@ export function createPlayerController(camera, domElement, world, callbacks) {
     pitch -= dy * sens;
 
     if (seatedSeat) {
-      // Natural human neck turn while seated (look left/right at friends!)
       yaw = THREE.MathUtils.clamp(yaw, -1.95, 1.95);
       pitch = THREE.MathUtils.clamp(pitch, -0.58, 0.92);
+    } else if (seatedUnoSeat) {
+      const baseYaw = seatedUnoSeat.yaw;
+      let diff = yaw - baseYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      diff = THREE.MathUtils.clamp(diff, -1.65, 1.65);
+      yaw = baseYaw + diff;
+      pitch = THREE.MathUtils.clamp(pitch, -0.85, 0.55);
     } else {
       pitch = THREE.MathUtils.clamp(pitch, -1.35, 1.35);
     }
@@ -92,14 +109,20 @@ export function createPlayerController(camera, domElement, world, callbacks) {
     keys.add(code);
 
     if (code === 'KeyE') {
-      if (currentInteract) {
+      if (currentInteract && !seatedUnoSeat) {
         handleInteract(currentInteract);
-      } else if (seatedSeat) {
+      } else if (seatedSeat || seatedUnoSeat) {
         standUp();
       }
-    } else if (code === 'Space' && seatedSeat) {
+    } else if (code === 'Space') {
       e.preventDefault();
-      standUp();
+      if (seatedSeat || seatedUnoSeat) {
+        standUp();
+      } else if (isGrounded) {
+        velY = WORLD.JUMP_VELOCITY;
+        isGrounded = false;
+        callbacks.onJump && callbacks.onJump();
+      }
     } else if (code === 'KeyC' && seatedSeat) {
       toggleCinemaMode();
     }
@@ -117,19 +140,30 @@ export function createPlayerController(camera, domElement, world, callbacks) {
         return;
       }
       sitInSeat(seat);
+    } else if (hitData.interactType === 'uno_seat') {
+      const us = hitData.unoSeat;
+      if (us.occupiedBy && us.occupiedBy !== 'local') {
+        callbacks.onToast && callbacks.onToast(`UNO sandalyesi ${us.id} dolu!`, 'default');
+        return;
+      }
+      sitInUnoSeat(us);
     } else {
       callbacks.onInteractObject && callbacks.onInteractObject(hitData);
     }
   }
 
   function sitInSeat(seat) {
-    if (seatedSeat) {
-      seatedSeat.occupiedBy = null;
+    if (seatedSeat) seatedSeat.occupiedBy = null;
+    if (seatedUnoSeat) {
+      seatedUnoSeat.occupiedBy = null;
+      seatedUnoSeat = null;
+      callbacks.onUnoSeatChange && callbacks.onUnoSeatChange(null);
     }
     seatedSeat = seat;
     seat.occupiedBy = 'local';
+    velY = 0;
+    isGrounded = true;
     pos.set(seat.x, seat.y, seat.z - 0.04);
-    // Aim gently toward the screen center
     const dx = 0 - pos.x;
     const dz = WORLD.SCREEN_Z - pos.z;
     yaw = Math.atan2(-dx, -dz);
@@ -139,13 +173,38 @@ export function createPlayerController(camera, domElement, world, callbacks) {
     callbacks.onSeatChange && callbacks.onSeatChange(seat);
   }
 
+  function sitInUnoSeat(unoSeat) {
+    if (seatedSeat) {
+      seatedSeat.occupiedBy = null;
+      seatedSeat = null;
+      callbacks.onSeatChange && callbacks.onSeatChange(null);
+    }
+    if (seatedUnoSeat) seatedUnoSeat.occupiedBy = null;
+    seatedUnoSeat = unoSeat;
+    unoSeat.occupiedBy = 'local';
+    velY = 0;
+    isGrounded = true;
+    pos.set(unoSeat.x, unoSeat.y, unoSeat.z);
+    yaw = unoSeat.yaw;
+    pitch = -0.44;
+    releaseLock(); // Free cursor immediately to play UNO cards!
+    callbacks.onUnoSeatChange && callbacks.onUnoSeatChange(unoSeat);
+  }
+
   function standUp() {
+    if (seatedUnoSeat) {
+      const prev = seatedUnoSeat;
+      if (prev.occupiedBy === 'local') prev.occupiedBy = null;
+      seatedUnoSeat = null;
+      pos.set(prev.standX, prev.y, prev.standZ);
+      callbacks.onUnoSeatChange && callbacks.onUnoSeatChange(null);
+      return;
+    }
     if (!seatedSeat) return;
     const prev = seatedSeat;
     if (prev.occupiedBy === 'local') prev.occupiedBy = null;
     seatedSeat = null;
     if (cinemaMode) setCinemaMode(false);
-    // Step slightly forward into the row walkway so player doesn't get stuck inside backrest
     pos.set(prev.x, prev.y, prev.z - 0.65);
     callbacks.onSeatChange && callbacks.onSeatChange(null);
   }
@@ -156,7 +215,6 @@ export function createPlayerController(camera, domElement, world, callbacks) {
     const baseFov = (window.innerWidth / Math.max(1, window.innerHeight)) < 1.35 ? 82 : 72;
     targetFov = cinemaMode ? 48 : baseFov;
     if (cinemaMode && seatedSeat) {
-      // Aim cleanly at screen center
       const dx = 0 - pos.x;
       const dz = WORLD.SCREEN_Z - pos.z;
       yaw = Math.atan2(-dx, -dz);
@@ -173,9 +231,9 @@ export function createPlayerController(camera, domElement, world, callbacks) {
 
   function resolveCollisions(nx, nz) {
     const r = WORLD.PLAYER_RADIUS;
-    // Outer boundary clamp
-    let x = THREE.MathUtils.clamp(nx, -WORLD.HALL_HALF_W + r + 0.15, WORLD.HALL_HALF_W - r - 0.15);
-    let z = THREE.MathUtils.clamp(nz, -8.85, WORLD.FOYER_Z_MAX - r - 0.15);
+    const maxWorldX = WORLD.HALL_HALF_W + WORLD.SIDE_ROOM_DEPTH - r - 0.15;
+    let x = THREE.MathUtils.clamp(nx, -maxWorldX, maxWorldX);
+    let z = THREE.MathUtils.clamp(nz, -8.85, WORLD.HALL_Z_MAX - r - 0.15);
 
     for (const box of world.colliders) {
       const closestX = THREE.MathUtils.clamp(x, box.minX, box.maxX);
@@ -190,7 +248,6 @@ export function createPlayerController(camera, domElement, world, callbacks) {
           x += (dx / dist) * push;
           z += (dz / dist) * push;
         } else {
-          // Inside box: push out along smallest overlap
           const penL = Math.abs(x - box.minX);
           const penR = Math.abs(box.maxX - x);
           const penT = Math.abs(z - box.minZ);
@@ -208,9 +265,10 @@ export function createPlayerController(camera, domElement, world, callbacks) {
 
   function update(dt) {
     const blocked = isInputBlocked();
+    const isSeated = !!(seatedSeat || seatedUnoSeat);
     let moving = false;
 
-    if (!seatedSeat && !blocked) {
+    if (!isSeated && !blocked) {
       let forward = 0;
       let right = 0;
       if (keys.has('KeyW') || keys.has('ArrowUp')) forward += 1;
@@ -227,7 +285,6 @@ export function createPlayerController(camera, domElement, world, callbacks) {
         const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? WORLD.SPRINT_SPEED : WORLD.WALK_SPEED;
         const sinY = Math.sin(yaw);
         const cosY = Math.cos(yaw);
-        // Forward is (-sinY, -cosY), Right is (cosY, -sinY)
         const vx = (-sinY * forward + cosY * right) * speed;
         const vz = (-cosY * forward - sinY * right) * speed;
 
@@ -235,48 +292,65 @@ export function createPlayerController(camera, domElement, world, callbacks) {
         pos.x = next.x;
         pos.z = next.z;
 
-        bobTimer += dt * (speed > 5 ? 11.5 : 8.5);
-        stepAccum += dt * (speed > 5 ? 2.4 : 1.75);
-        if (stepAccum >= 1) {
-          stepAccum = 0;
-          callbacks.onFootstep && callbacks.onFootstep();
+        if (isGrounded) {
+          bobTimer += dt * (speed > 5 ? 11.5 : 8.5);
+          stepAccum += dt * (speed > 5 ? 2.4 : 1.75);
+          if (stepAccum >= 1) {
+            stepAccum = 0;
+            callbacks.onFootstep && callbacks.onFootstep();
+          }
         }
       }
     }
 
-    // Smooth floor height tracking
-    const targetFloorY = seatedSeat ? seatedSeat.y : getFloorHeightAt(pos.x, pos.z);
-    pos.y += (targetFloorY - pos.y) * Math.min(1, dt * 14);
+    // Floor tracking + vertical Jump physics
+    const targetFloorY = seatedSeat
+      ? seatedSeat.y
+      : seatedUnoSeat
+        ? seatedUnoSeat.y
+        : getFloorHeightAt(pos.x, pos.z);
 
-    // Door transition sound cue
-    const zone = pos.z < WORLD.DOOR_Z ? 'hall' : 'foyer';
+    if (isSeated) {
+      pos.y += (targetFloorY - pos.y) * Math.min(1, dt * 14);
+      velY = 0;
+      isGrounded = true;
+    } else if (!isGrounded) {
+      velY += WORLD.GRAVITY * dt;
+      pos.y += velY * dt;
+      if (pos.y <= targetFloorY) {
+        pos.y = targetFloorY;
+        velY = 0;
+        isGrounded = true;
+      }
+    } else {
+      pos.y += (targetFloorY - pos.y) * Math.min(1, dt * 14);
+    }
+
+    // Zone change notifications (Salon 04 <-> Left Büfe <-> Right UNO)
+    const zone = pos.x < -WORLD.HALL_HALF_W ? 'bufe' : pos.x > WORLD.HALL_HALF_W ? 'uno' : 'hall';
     if (zone !== lastZone) {
       lastZone = zone;
       callbacks.onZoneChange && callbacks.onZoneChange(zone);
     }
 
-    // Camera position & orientation
-    const eyeOffset = seatedSeat ? WORLD.SEAT_EYE_OFFSET : WORLD.EYE_HEIGHT;
-    const bobOffset = moving ? Math.sin(bobTimer) * 0.038 : 0;
+    const eyeOffset = isSeated ? WORLD.SEAT_EYE_OFFSET : WORLD.EYE_HEIGHT;
+    const bobOffset = moving && isGrounded ? Math.sin(bobTimer) * 0.038 : 0;
     camera.position.set(pos.x, pos.y + eyeOffset + bobOffset, pos.z);
 
-    // Smooth Cinema Mode camera aim & FOV
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6.5);
       camera.updateProjectionMatrix();
     }
 
-    const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
-    camera.quaternion.setFromEuler(euler);
+    camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
 
     // Contextual interactable raycast
-    if (!blocked) {
+    if (!blocked && !seatedUnoSeat) {
       raycaster.setFromCamera(centerNDC, camera);
       const hits = raycaster.intersectObjects(world.interactables, false);
       let found = null;
       if (hits.length > 0) {
         const data = hits[0].object.userData;
-        // Don't prompt to sit in the seat you're already sitting in
         if (!(data.interactType === 'seat' && seatedSeat && data.seat.id === seatedSeat.id)) {
           found = data;
         }
@@ -285,6 +359,9 @@ export function createPlayerController(camera, domElement, world, callbacks) {
         currentInteract = found;
         callbacks.onInteractHover && callbacks.onInteractHover(found, seatedSeat);
       }
+    } else if (currentInteract) {
+      currentInteract = null;
+      callbacks.onInteractHover && callbacks.onInteractHover(null, seatedSeat);
     }
 
     return {
@@ -294,28 +371,30 @@ export function createPlayerController(camera, domElement, world, callbacks) {
       yaw,
       pitch,
       moving,
+      inAir: !isGrounded,
       seatedSeatId: seatedSeat ? seatedSeat.id : null,
+      seatedUnoSeatId: seatedUnoSeat ? seatedUnoSeat.id : null,
       cinemaMode,
       isLocked,
     };
   }
 
   function releaseLock() {
-    if (document.pointerLockElement) {
-      document.exitPointerLock();
-    }
+    if (document.pointerLockElement) document.exitPointerLock();
     keys.clear();
   }
 
   return {
     update,
     sitInSeat,
+    sitInUnoSeat,
     standUp,
     toggleCinemaMode,
     setCinemaMode,
     releaseLock,
     getPosition: () => pos,
     getSeatedSeat: () => seatedSeat,
+    getSeatedUnoSeat: () => seatedUnoSeat,
     isCinemaMode: () => cinemaMode,
     isPointerLocked: () => isLocked,
   };

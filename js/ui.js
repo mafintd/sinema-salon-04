@@ -315,6 +315,10 @@ export function createUIManager(callbacks) {
       callbacks.onTriggerEmote && callbacks.onTriggerEmote('shhh');
     } else if (e.code === 'Digit7') {
       callbacks.onTriggerEmote && callbacks.onTriggerEmote('tomato');
+    } else if (e.code === 'Digit8') {
+      callbacks.onTriggerEmote && callbacks.onTriggerEmote('wave');
+    } else if (e.code === 'Digit9') {
+      callbacks.onTriggerEmote && callbacks.onTriggerEmote('dance');
     }
   });
 
@@ -546,8 +550,16 @@ export function createUIManager(callbacks) {
   }
 
   function updateLockUI(isLocked) {
-    if (activeModalId) return;
+    if (activeModalId || document.body.classList.contains('uno-seated')) return;
     pointerHint.classList.toggle('hidden', isLocked);
+  }
+
+  function updateUnoSeatUI(unoSeat) {
+    document.body.classList.toggle('uno-seated', !!unoSeat);
+    if (unoSeat) {
+      pointerHint.classList.add('hidden');
+      interactPrompt.classList.add('hidden');
+    }
   }
 
   function updateSeatUI(seat) {
@@ -577,6 +589,7 @@ export function createUIManager(callbacks) {
     updateHallToggles,
     updateLockUI,
     updateSeatUI,
+    updateUnoSeatUI,
     updateCinemaModeUI,
     showAudioUnlockBtn: () => btnAudioUnlock.classList.remove('hidden'),
     setPopcornCount: (n) => { popcornCountEl.textContent = String(n); },

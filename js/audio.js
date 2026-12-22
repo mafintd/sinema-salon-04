@@ -145,6 +145,26 @@ export function createAudioEngine() {
     playTone(freq, dur, 'square', 0.12);
   }
 
+  function playJump() {
+    playTone(190, 0.14, 'triangle', 0.14, null, 390);
+  }
+
+  function playCardThrow() {
+    playNoise(0.08, 0.16, 2200, 'bandpass');
+    playTone(280, 0.06, 'sine', 0.06, null, 190);
+  }
+
+  function playUnoCall() {
+    playTone(587, 0.12, 'triangle', 0.22);
+    setTimeout(() => playTone(880, 0.22, 'triangle', 0.24), 100);
+  }
+
+  function playCardWin() {
+    [523, 659, 784, 1046].forEach((f, i) => {
+      setTimeout(() => playTone(f, 0.22, 'triangle', 0.22), i * 110);
+    });
+  }
+
   // =========================================================================
   // 4-TRACK RETRO JUKEBOX SYNTHESIZER
   // =========================================================================
@@ -220,16 +240,19 @@ export function createAudioEngine() {
     return JUKEBOX_TRACKS[currentTrack];
   }
 
-  function updateSpatial(playerZ, isMoviePlaying) {
+  function updateSpatial(playerX, isMoviePlaying) {
     if (!jukeboxGain || !ctx) return;
     if (isMoviePlaying || currentTrack === 3) {
       targetJukeboxVol = 0.0;
-    } else if (playerZ > 10.0) {
-      // Inside Foyer — cozy & present
-      targetJukeboxVol = 0.22;
+    } else if (playerX < -9.2) {
+      // Inside Left Büfe & Atari room — cozy & clear!
+      targetJukeboxVol = 0.24;
+    } else if (playerX > 9.2) {
+      // Inside Right UNO Lounge — soft ambient lounge music
+      targetJukeboxVol = 0.07;
     } else {
-      // Inside Salon 04 with no movie — softly muffled from foyer
-      targetJukeboxVol = 0.06;
+      // Inside Salon 04 with no movie — softly muffled
+      targetJukeboxVol = 0.05;
     }
     const now = ctx.currentTime;
     jukeboxGain.gain.setTargetAtTime(targetJukeboxVol, now, 0.35);
@@ -250,6 +273,10 @@ export function createAudioEngine() {
     playLaugh,
     playShhh,
     playArcadeBlip,
+    playJump,
+    playCardThrow,
+    playUnoCall,
+    playCardWin,
     setJukeboxTrack,
     getJukeboxTrack: () => JUKEBOX_TRACKS[currentTrack],
     isJukeboxActive: () => currentTrack !== 3,

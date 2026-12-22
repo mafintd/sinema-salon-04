@@ -4,7 +4,7 @@ import { createPopcornStripeTexture } from './textures.js';
 
 export function createInteractionsManager(scene, camera, world, screen, audio, callbacks) {
   let activeSlot = 1; // 1 = popcorn, 2 = laser, 3 = empty
-  let popcornAmmo = 15;
+  let popcornAmmo = 20;
   let holdingPrimary = false;
   let eatAnim = 0;
   let throwAnim = 0;
@@ -12,7 +12,7 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
   let lastLaserActive = false;
 
   // =========================================================================
-  // FIRST-PERSON VIEWMODELS (attached to camera!)
+  // FIRST-PERSON VIEWMODELS (attached to camera)
   // =========================================================================
   const viewmodelRoot = new THREE.Group();
   camera.add(viewmodelRoot);
@@ -60,15 +60,21 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
   viewmodelRoot.add(laserVM);
 
   // =========================================================================
-  // LASER POINTER BEAMS & GLOWING DOTS (Local + Remote peers)
+  // LASER POINTER BEAMS & GLOWING DOTS (Local + Remote Peers with FULL beams!)
   // =========================================================================
   const localLaserDot = new THREE.Mesh(
-    new THREE.SphereGeometry(0.065, 10, 10),
+    new THREE.SphereGeometry(0.075, 10, 10),
     new THREE.MeshBasicMaterial({ color: 0xff2b47 })
   );
   localLaserDot.visible = false;
-  localLaserDot.renderOrder = 20;
+  localLaserDot.renderOrder = 22;
   scene.add(localLaserDot);
+
+  const localHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.15, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xff5a6e, transparent: true, opacity: 0.32, depthWrite: false })
+  );
+  localLaserDot.add(localHalo);
 
   const laserBeamGeo = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(),
@@ -76,39 +82,68 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
   ]);
   const localLaserBeam = new THREE.Line(
     laserBeamGeo,
-    new THREE.LineBasicMaterial({ color: 0xff3b56, transparent: true, opacity: 0.55 })
+    new THREE.LineBasicMaterial({ color: 0xff3b56, transparent: true, opacity: 0.75 })
   );
   localLaserBeam.visible = false;
-  localLaserBeam.renderOrder = 19;
+  localLaserBeam.renderOrder = 21;
   scene.add(localLaserBeam);
 
-  // Remote peer laser dots
-  const remoteLasers = new Map(); // peerId -> { dot, timer }
+  // Remote peer lasers (dot + halo + full 3D beam from their hand pen tip!)
+  const remoteLasers = new Map();
 
-  function setRemoteLaser(peerId, active, point) {
+  function setRemoteLaser(peerId, active, point, originVec = null) {
     let entry = remoteLasers.get(peerId);
     if (!entry) {
       const dot = new THREE.Mesh(
-        new THREE.SphereGeometry(0.07, 10, 10),
+        new THREE.SphereGeometry(0.08, 10, 10),
         new THREE.MeshBasicMaterial({ color: 0x3bf5b0 })
       );
-      dot.renderOrder = 20;
+      dot.renderOrder = 22;
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0x3bf5b0, transparent: true, opacity: 0.32, depthWrite: false })
+      );
+      dot.add(halo);
       scene.add(dot);
-      entry = { dot, timer: 0 };
+
+      const beamGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(),
+        new THREE.Vector3(0, 0, -1),
+      ]);
+      const beam = new THREE.Line(
+        beamGeo,
+        new THREE.LineBasicMaterial({ color: 0x3bf5b0, transparent: true, opacity: 0.75 })
+      );
+      beam.renderOrder = 21;
+      beam.visible = false;
+      scene.add(beam);
+
+      entry = { dot, beam, timer: 0 };
       remoteLasers.set(peerId, entry);
     }
     if (active && point) {
       entry.dot.position.set(point.x, point.y, point.z);
       entry.dot.visible = true;
-      entry.timer = 0.6;
+      entry.timer = 0.65;
+
+      if (originVec) {
+        const attr = entry.beam.geometry.attributes.position;
+        attr.setXYZ(0, originVec.x, originVec.y, originVec.z);
+        attr.setXYZ(1, point.x, point.y, point.z);
+        attr.needsUpdate = true;
+        entry.beam.visible = true;
+      } else {
+        entry.beam.visible = false;
+      }
     } else {
       entry.dot.visible = false;
+      entry.beam.visible = false;
       entry.timer = 0;
     }
   }
 
   // =========================================================================
-  // PHYSICS PROJECTILES (Popcorn + Tomatoes) & SCREEN SPLATTERS & PARTICLES
+  // PHYSICS PROJECTILES, TOMATO SPLATTERS & PARTICLES
   // =========================================================================
   const projectiles = [];
   const splatters = [];
@@ -121,7 +156,6 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
   const starGeo = new THREE.OctahedronGeometry(0.12, 0);
   const starMat = new THREE.MeshBasicMaterial({ color: 0xffd55c });
 
-  // Splat canvas texture
   const splatCanvas = document.createElement('canvas');
   splatCanvas.width = 128;
   splatCanvas.height = 128;
@@ -153,23 +187,14 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
       scene.add(m);
       particles.push({
         mesh: m,
-        vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 4.2,
-          1.2 + Math.random() * 3.4,
-          (Math.random() - 0.5) * 4.2
-        ),
+        vel: new THREE.Vector3((Math.random() - 0.5) * 4.2, 1.2 + Math.random() * 3.4, (Math.random() - 0.5) * 4.2),
         life: 0.75 + Math.random() * 0.45,
       });
     }
   }
 
   function spawnTomatoSplat(x, y, z) {
-    const mat = new THREE.MeshBasicMaterial({
-      map: splatTex,
-      transparent: true,
-      opacity: 0.94,
-      depthWrite: false,
-    });
+    const mat = new THREE.MeshBasicMaterial({ map: splatTex, transparent: true, opacity: 0.94, depthWrite: false });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.75), mat);
     m.position.set(x, y, z);
     m.rotation.z = Math.random() * Math.PI * 2;
@@ -202,13 +227,14 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
 
   function throwLocalPopcorn(myId, myName) {
     if (popcornAmmo <= 0) {
-      callbacks.onToast && callbacks.onToast('Mısırın bitti! Fuayedeki Büfe\'den ücretsiz doldurabilirsin 🍿', 'default');
+      callbacks.onToast && callbacks.onToast('Mısırın bitti! Sol odadaki (ÇIKIŞ 02) Büfe\'den doldur 🍿', 'default');
       return null;
     }
     popcornAmmo--;
     throwAnim = 1.0;
     audio.playPopcornThrow();
     callbacks.onAmmoChange && callbacks.onAmmoChange(popcornAmmo);
+    callbacks.onLocalAction && callbacks.onLocalAction('throw');
 
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
@@ -227,17 +253,19 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
 
   function eatLocalPopcorn() {
     if (popcornAmmo <= 0) {
-      callbacks.onToast && callbacks.onToast('Kova boş! Fuayedeki Büfe\'den mısır doldur 🍿', 'default');
+      callbacks.onToast && callbacks.onToast('Kova boş! Sol odadaki (ÇIKIŞ 02) Büfe\'den doldur 🍿', 'default');
       return;
     }
     popcornAmmo--;
     eatAnim = 1.0;
     audio.playPopcornEat();
     callbacks.onAmmoChange && callbacks.onAmmoChange(popcornAmmo);
+    callbacks.onLocalAction && callbacks.onLocalAction('eat');
   }
 
   function throwLocalTomato(myId, myName) {
     audio.playPopcornThrow();
+    callbacks.onLocalAction && callbacks.onLocalAction('throw');
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
     const origin = camera.position.clone().addScaledVector(dir, 0.5);
@@ -253,7 +281,6 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
     };
   }
 
-  // Celebratory Tomato or Golden Star shower on the cinema screen!
   function triggerScreenShower(kind) {
     if (kind === 'tomato') {
       for (let i = 0; i < 6; i++) {
@@ -309,14 +336,13 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
     viewmodelRoot.visible = !inCinemaMode;
   }
 
-  // Raycaster for laser pointer
   const laserRay = new THREE.Raycaster();
   const centerNDC = new THREE.Vector2(0, 0);
   const tmpTipWorld = new THREE.Vector3();
   const tmpTargetPos = new THREE.Vector3();
+  const laserTargets = [screen.hitPlane, ...(world.raycastSurfaces || [])];
 
   function update(dt, elapsed, isMoving, headTargets) {
-    // 1. Viewmodel subtle walk bob + throw/eat motion
     const bobX = isMoving ? Math.cos(elapsed * 8.5) * 0.012 : Math.sin(elapsed * 1.8) * 0.004;
     const bobY = isMoving ? Math.abs(Math.sin(elapsed * 8.5)) * 0.016 : Math.cos(elapsed * 1.8) * 0.004;
 
@@ -329,20 +355,19 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
       -0.52 - Math.sin(throwAnim * Math.PI) * 0.1
     );
     popcornVM.rotation.x = 0.12 - Math.sin(throwAnim * Math.PI) * 0.35 + Math.sin(eatAnim * Math.PI) * 0.25;
-
     laserVM.position.set(0.28 + bobX, -0.24 + bobY, -0.45);
 
-    // 2. Active Local Laser Pointer
+    // Local laser raycasts screen + walls/floors/tables accurately!
     if (activeSlot === 2 && holdingPrimary) {
       laserRay.setFromCamera(centerNDC, camera);
-      const hits = laserRay.intersectObject(screen.hitPlane, false);
+      const hits = laserRay.intersectObjects(laserTargets, false);
       let hitPt = null;
       if (hits.length > 0) {
         hitPt = hits[0].point.clone();
-        hitPt.z += 0.04;
+        // Pull dot slightly back toward camera so it never z-fights or hides inside a surface!
+        hitPt.addScaledVector(laserRay.ray.direction, -0.08);
       } else {
-        // Intersect forward ray at fixed max distance if aiming elsewhere
-        hitPt = laserRay.ray.origin.clone().addScaledVector(laserRay.ray.direction, 12);
+        hitPt = laserRay.ray.origin.clone().addScaledVector(laserRay.ray.direction, 16);
       }
 
       localLaserDot.position.copy(hitPt);
@@ -356,7 +381,7 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
       localLaserBeam.visible = true;
 
       const now = performance.now();
-      if (now - lastLaserSend > 50) {
+      if (now - lastLaserSend > 45) {
         lastLaserSend = now;
         lastLaserActive = true;
         callbacks.onLaserSync && callbacks.onLaserSync(true, { x: hitPt.x, y: hitPt.y, z: hitPt.z });
@@ -374,11 +399,14 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
     for (const entry of remoteLasers.values()) {
       if (entry.timer > 0) {
         entry.timer -= dt;
-        if (entry.timer <= 0) entry.dot.visible = false;
+        if (entry.timer <= 0) {
+          entry.dot.visible = false;
+          entry.beam.visible = false;
+        }
       }
     }
 
-    // 3. Update Projectiles (Popcorn + Tomatoes)
+    // Projectiles (Popcorn + Tomatoes)
     const hoop = world.basketHoop;
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const p = projectiles[i];
@@ -389,8 +417,7 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
       p.mesh.rotation.x += dt * 7;
       p.mesh.rotation.z += dt * 5;
 
-      // Tomato hitting cinema screen!
-      if (p.kind === 'tomato' && p.mesh.position.z <= WORLD.SCREEN_Z + 0.25) {
+      if (p.kind === 'tomato' && p.mesh.position.z <= WORLD.SCREEN_Z + 0.25 && Math.abs(p.mesh.position.x) < WORLD.SCREEN_W / 2 + 0.5) {
         const sx = THREE.MathUtils.clamp(p.mesh.position.x, -WORLD.SCREEN_W / 2 + 0.35, WORLD.SCREEN_W / 2 - 0.35);
         const sy = THREE.MathUtils.clamp(p.mesh.position.y, WORLD.SCREEN_Y - WORLD.SCREEN_H / 2 + 0.35, WORLD.SCREEN_Y + WORLD.SCREEN_H / 2 - 0.35);
         spawnTomatoSplat(sx, sy, WORLD.SCREEN_Z + 0.08);
@@ -399,21 +426,18 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
         continue;
       }
 
-      // Popcorn Basket Hoop Detection in Foyer!
+      // Popcorn Basket Hoop Detection (in Left Büfe Room!)
       if (p.kind === 'popcorn' && !p.scoredBasket && p.vel.y < 0) {
         const crossedY = prevY >= hoop.y - 0.15 && p.mesh.position.y <= hoop.y + 0.2;
-        if (crossedY) {
-          const distXZ = Math.hypot(p.mesh.position.x - hoop.x, p.mesh.position.z - hoop.z);
-          if (distXZ <= hoop.radius) {
-            p.scoredBasket = true;
-            spawnBurst(new THREE.Vector3(hoop.x, hoop.y, hoop.z), 0x2ee8a5, 16);
-            audio.playBasketSwish();
-            callbacks.onBasketScored && callbacks.onBasketScored(p.throwerId, p.throwerName);
-          }
+        if (crossedY && Math.hypot(p.mesh.position.x - hoop.x, p.mesh.position.z - hoop.z) <= hoop.radius) {
+          p.scoredBasket = true;
+          spawnBurst(new THREE.Vector3(hoop.x, hoop.y, hoop.z), 0x2ee8a5, 16);
+          audio.playBasketSwish();
+          callbacks.onBasketScored && callbacks.onBasketScored(p.throwerId, p.throwerName);
         }
       }
 
-      // Popcorn hitting Player / NPC Heads!
+      // Popcorn hitting player / NPC heads
       if (p.kind === 'popcorn' && !p.hitSomeone && headTargets && headTargets.length > 0) {
         for (const headObj of headTargets) {
           const tid = headObj.userData.hitTargetId;
@@ -431,7 +455,6 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
         }
       }
 
-      // Floor bounce
       const fy = getFloorHeightAt(p.mesh.position.x, p.mesh.position.z) + 0.06;
       if (p.mesh.position.y < fy) {
         p.mesh.position.y = fy;
@@ -448,19 +471,12 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
         }
       }
 
-      // Side wall bounce
-      if (Math.abs(p.mesh.position.x) > WORLD.HALL_HALF_W - 0.2) {
-        p.vel.x *= -0.5;
-        p.mesh.position.x = Math.sign(p.mesh.position.x) * (WORLD.HALL_HALF_W - 0.2);
-      }
-
       if (p.life <= 0 || p.bounces > 5) {
         scene.remove(p.mesh);
         projectiles.splice(i, 1);
       }
     }
 
-    // 4. Tomato splatters slowly slide down & fade out
     for (let i = splatters.length - 1; i >= 0; i--) {
       const s = splatters[i];
       s.life -= dt;
@@ -473,7 +489,6 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
       }
     }
 
-    // 5. Burst & Star Particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
       pt.life -= dt;
@@ -494,6 +509,7 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
     getAmmo: () => popcornAmmo,
     refillPopcorn,
     setHoldingPrimary: (v) => { holdingPrimary = !!v; },
+    isHoldingLaser: () => activeSlot === 2 && holdingPrimary,
     throwLocalPopcorn,
     eatLocalPopcorn,
     throwLocalTomato,

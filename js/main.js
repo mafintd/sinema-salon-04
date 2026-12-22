@@ -7,17 +7,18 @@ import { createMultiplayerManager } from './multiplayer.js';
 import { createInteractionsManager } from './interactions.js';
 import { createAudioEngine } from './audio.js';
 import { createMiniGamesManager } from './minigames.js';
+import { createUnoManager } from './uno.js';
 import { createUIManager } from './ui.js';
 
 // =========================================================================
-// 1. RENDERERS & SCENES (CSS3D behind WebGL Cutout Canvas)
+// 1. RENDERERS & SCENE
 // =========================================================================
 const css3dLayer = document.getElementById('css3d-layer');
 const webglLayer = document.getElementById('webgl-layer');
 const shareVideoEl = document.getElementById('screenshare-video');
 
 const webglScene = new THREE.Scene();
-webglScene.fog = new THREE.FogExp2(0x100810, 0.014);
+webglScene.fog = new THREE.FogExp2(0x100810, 0.012);
 
 function getBaseFov(w, h) {
   const aspect = w / Math.max(1, h);
@@ -32,7 +33,7 @@ webglRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 webglRenderer.setSize(window.innerWidth, window.innerHeight);
 webglRenderer.setClearColor(0x0b060c, 1);
 webglRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-webglRenderer.toneMappingExposure = 1.08;
+webglRenderer.toneMappingExposure = 1.1;
 webglLayer.appendChild(webglRenderer.domElement);
 
 window.addEventListener('resize', () => {
@@ -57,13 +58,13 @@ npcManager.setEnabled(true);
 let inGame = false;
 let localProfile = { name: 'İzleyici', hairStyle: 'short', hairColor: '#1c1619', skinColor: '#e5b899', shirtColor: '#9e2a3b' };
 let manualHallOverride = false;
-const remotePlayers = new Map(); // id -> { id, profile, avatar, target, seatId }
+const remotePlayers = new Map(); // id -> { id, profile, avatar, target, seatId, unoSeatId }
+const tmpLaserOrigin = new THREE.Vector3();
 
-// Forward declarations populated right below
-let ui, screen, mp, interactions, minigames, player;
+let ui, screen, mp, interactions, minigames, uno, player;
 
 // =========================================================================
-// 3. CINEMA SCREEN (YouTube + Queue + WebRTC Screen Share)
+// 3. CINEMA SCREEN (Exact Homography YouTube + Queue + WebRTC Screen Share)
 // =========================================================================
 screen = createCinemaScreen(webglScene, css3dLayer, shareVideoEl, {
   onStateChanged: (syncState) => {
@@ -83,7 +84,6 @@ screen = createCinemaScreen(webglScene, css3dLayer, shareVideoEl, {
     ui && ui.showToast('Tarayıcı sesi duraklattı — üstteki "🔊 Sesi Aç" butonuna tıkla!', 'default');
   },
   onVideoEnded: (endedTitle) => {
-    // Trigger Movie Rating & Tomato/Star Shower for everyone!
     if (mp.isHost()) {
       const nextState = screen.playNextInQueue();
       mp.send({ type: 'screen_sync', state: nextState });
@@ -96,7 +96,7 @@ screen = createCinemaScreen(webglScene, css3dLayer, shareVideoEl, {
 });
 
 // =========================================================================
-// 4. INTERACTIONS (Popcorn, Tomatoes, Laser Pointer, Viewmodels)
+// 4. INTERACTIONS (Popcorn, Tomatoes, Full 3D Laser Beams, Action Sync)
 // =========================================================================
 interactions = createInteractionsManager(webglScene, camera, world, screen, audio, {
   onAmmoChange: (n) => ui && ui.setPopcornCount(n),
@@ -104,8 +104,10 @@ interactions = createInteractionsManager(webglScene, camera, world, screen, audi
   onLaserSync: (active, point) => {
     mp.send({ type: 'laser', active, point });
   },
+  onLocalAction: (action) => {
+    mp.send({ type: 'action', action });
+  },
   onBasketScored: (throwerId, throwerName) => {
-    // Only authoritative from thrower so each basket counts exactly once!
     if (throwerId === mp.getMyId()) {
       minigames.recordScore(throwerId, throwerName, 'baskets', 1, false);
       mp.send({ type: 'score_event', field: 'baskets', value: 1, isMax: false, name: throwerName });
@@ -157,14 +159,15 @@ minigames = createMiniGamesManager(audio, world, {
 function addRemotePlayer(id, profile, initialSeatId = null) {
   if (remotePlayers.has(id)) return;
   const avatar = createAvatarMesh(profile, id);
-  avatar.root.position.set(0, 0, 17.5);
+  avatar.root.position.set(0, 0, 8.2);
   webglScene.add(avatar.root);
   const rp = {
     id,
     profile,
     avatar,
     seatId: initialSeatId,
-    target: { x: 0, y: 0, z: 17.5, yaw: 0, pitch: 0, moving: false, seatedSeatId: initialSeatId },
+    unoSeatId: null,
+    target: { x: 0, y: 0, z: 8.2, yaw: 0, pitch: 0, moving: false, inAir: false, activeSlot: 1, laserActive: false, seatedSeatId: initialSeatId, seatedUnoSeatId: null },
   };
   remotePlayers.set(id, rp);
   minigames.ensureScore(id, profile.name);
@@ -177,6 +180,10 @@ function removeRemotePlayer(id, profile) {
   if (rp.seatId) {
     const seat = world.seats.find((s) => s.id === rp.seatId);
     if (seat && seat.occupiedBy === id) seat.occupiedBy = null;
+  }
+  if (rp.unoSeatId) {
+    const us = world.unoSeats.find((s) => s.id === rp.unoSeatId);
+    if (us && us.occupiedBy === id) us.occupiedBy = null;
   }
   webglScene.remove(rp.avatar.root);
   remotePlayers.delete(id);
@@ -198,6 +205,19 @@ function assignRemoteSeat(rp, newSeatId) {
   }
 }
 
+function assignRemoteUnoSeat(rp, newUnoSeatId) {
+  if (rp.unoSeatId === newUnoSeatId) return;
+  if (rp.unoSeatId) {
+    const oldSeat = world.unoSeats.find((s) => s.id === rp.unoSeatId);
+    if (oldSeat && oldSeat.occupiedBy === rp.id) oldSeat.occupiedBy = null;
+  }
+  rp.unoSeatId = newUnoSeatId;
+  if (newUnoSeatId) {
+    const us = world.unoSeats.find((s) => s.id === newUnoSeatId);
+    if (us) us.occupiedBy = rp.id;
+  }
+}
+
 // =========================================================================
 // 7. MULTIPLAYER (PeerJS WebRTC)
 // =========================================================================
@@ -211,6 +231,7 @@ mp = createMultiplayerManager({
       jukeboxTrack: audio.getJukeboxTrack().id,
     },
     scores: minigames.getScoresSnapshot(),
+    uno: uno ? uno.getSnapshot() : null,
   }),
   onRoomSnapshot: (snap) => {
     if (snap.screen) screen.applySyncState(snap.screen);
@@ -222,6 +243,7 @@ mp = createMultiplayerManager({
       ui.updateHallToggles(npcManager.isEnabled(), track.name);
     }
     if (snap.scores) minigames.applyScoresSnapshot(snap.scores);
+    if (snap.uno && uno) uno.applySnapshot(snap.uno);
   },
   onPlayerJoin: (id, profile, seatId) => {
     addRemotePlayer(id, profile, seatId);
@@ -255,7 +277,14 @@ mp = createMultiplayerManager({
         if (rp) {
           rp.target = msg;
           assignRemoteSeat(rp, msg.seatedSeatId || null);
+          assignRemoteUnoSeat(rp, msg.seatedUnoSeatId || null);
+          // Sync visible held item (popcorn / laser / empty / cards)!
+          const slot = msg.seatedUnoSeatId ? 'cards' : (msg.activeSlot || 1);
+          rp.avatar.setHeldSlot(slot);
         }
+        break;
+      case 'action':
+        if (rp) rp.avatar.triggerAction(msg.action);
         break;
       case 'chat':
         ui.addChatMessage(msg.author, msg.text, msg.color || '#e7c073');
@@ -268,7 +297,12 @@ mp = createMultiplayerManager({
         interactions.spawnProjectile(msg.kind, msg.origin, msg.velocity, msg.senderId, msg.author);
         break;
       case 'laser':
-        interactions.setRemoteLaser(msg.senderId, msg.active, msg.point);
+        if (rp) {
+          rp.avatar.getLaserTipWorldPos(tmpLaserOrigin);
+          interactions.setRemoteLaser(msg.senderId, msg.active, msg.point, tmpLaserOrigin);
+        } else {
+          interactions.setRemoteLaser(msg.senderId, msg.active, msg.point, null);
+        }
         break;
       case 'screen_sync':
         manualHallOverride = false;
@@ -292,6 +326,8 @@ mp = createMultiplayerManager({
         minigames.recordScore(msg.senderId, msg.name, msg.field, msg.value, msg.isMax);
         if (msg.field === 'baskets') {
           ui.addChatMessage('', `🏀 ${msg.name} mısır basketi attı!`, '#2ee8a5', true);
+        } else if (msg.field === 'unoWins') {
+          ui.addChatMessage('', `🃏 ${msg.name} UNO kazandı!`, '#ffd15c', true);
         }
         break;
       case 'open_rating':
@@ -309,6 +345,30 @@ mp = createMultiplayerManager({
       case 'pong_msg':
         minigames.handleIncomingPongMessage(msg.payload, msg.name);
         break;
+      case 'uno_state':
+      case 'uno_action':
+        if (uno) uno.handleNetworkMessage(msg);
+        break;
+    }
+  },
+});
+
+// =========================================================================
+// 8. 3D MULTIPLAYER UNO MANAGER (Right Side Room — ÇIKIŞ 06)
+// =========================================================================
+uno = createUnoManager(world.unoTableAnchor, audio, mp, {
+  getLocalName: () => localProfile.name,
+  onStandUp: () => player.standUp(),
+  onUnoCall: () => {
+    ui.showSubtitle(localProfile.name, 'UNO! 🃏');
+    mp.send({ type: 'emote', emote: 'uno', author: localProfile.name });
+  },
+  onUnoWin: (winnerId, winnerName, isBot) => {
+    ui.showToast(`🃏 ${winnerName} UNO oyununu kazandı!`, 'emerald');
+    ui.addChatMessage('', `🃏 ${winnerName} UNO masasını kazandı!`, '#ffd15c', true);
+    if (!isBot) {
+      minigames.recordScore(winnerId, winnerName, 'unoWins', 1, false);
+      mp.send({ type: 'score_event', field: 'unoWins', value: 1, isMax: false, name: winnerName });
     }
   },
 });
@@ -324,6 +384,9 @@ function handleRemoteEmote(rp, author, emote) {
   } else if (emote === 'shhh') {
     audio.playShhh();
     ui.showSubtitle(author, 'Şşşt! Film başlıyor 🤫');
+  } else if (emote === 'uno') {
+    audio.playUnoCall();
+    ui.showSubtitle(author, 'UNO! 🃏');
   }
 }
 
@@ -344,26 +407,45 @@ function triggerLocalEmote(emote) {
   } else if (emote === 'shhh') {
     audio.playShhh();
     ui.showSubtitle(localProfile.name, 'Şşşt! 🤫');
+  } else if (emote === 'wave') {
+    ui.showToast('👋 El salladın!', 'default');
+  } else if (emote === 'dance') {
+    ui.showToast('💃 Dans ediyorsun!', 'emerald');
   }
   mp.send({ type: 'emote', emote, author: localProfile.name });
 }
 
 // =========================================================================
-// 8. FIRST-PERSON PLAYER CONTROLLER
+// 9. FIRST-PERSON PLAYER CONTROLLER
 // =========================================================================
 player = createPlayerController(camera, webglRenderer.domElement, world, {
   isModalOpen: () => !inGame || ui.isModalOpen(),
   onLockChange: (locked) => ui.updateLockUI(locked),
   onFootstep: () => audio.playFootstep(),
+  onJump: () => audio.playJump(),
   onZoneChange: (zone) => {
     audio.playDoor();
-    ui.showToast(zone === 'hall' ? '🎬 SALON 04\'e hoş geldin!' : '🍿 Fuaye & Büfe alanındasın', 'default');
+    if (zone === 'bufe') {
+      ui.showToast('🍿 Büfe, Atari & Mısır Basketi Odası (ÇIKIŞ 02)', 'emerald');
+    } else if (zone === 'uno') {
+      ui.showToast('🃏 UNO Salonu (ÇIKIŞ 06) — Masaya E ile otur!', 'emerald');
+    } else {
+      ui.showToast('🎬 SALON 04', 'default');
+    }
   },
   onSeatChange: (seat) => {
     audio.playSit();
     ui.updateSeatUI(seat);
     if (seat) {
       ui.showToast(`Koltuk ${seat.id} — [C] Sinema Modu • [Space/E] Kalk`, 'emerald');
+    }
+  },
+  onUnoSeatChange: (unoSeat) => {
+    audio.playSit();
+    uno.setLocalSeat(unoSeat);
+    ui.updateUnoSeatUI(unoSeat);
+    if (unoSeat) {
+      ui.showToast(`🃏 UNO Masası (${unoSeat.id}) — Kartlarını tıkla, E/Space ile kalk!`, 'emerald');
     }
   },
   onCinemaModeChange: (inMode) => {
@@ -413,7 +495,7 @@ player = createPlayerController(camera, webglRenderer.domElement, world, {
 });
 
 // =========================================================================
-// 9. UI MANAGER WIRING
+// 10. UI MANAGER WIRING
 // =========================================================================
 ui = createUIManager({
   onEnterCinema: async ({ mode, roomCode, profile, enableNpcs }) => {
@@ -435,7 +517,7 @@ ui = createUIManager({
     ui.updateHallToggles(npcManager.isEnabled(), track.name);
     ui.updateRoomInfo(mp.getMode(), mp.getRoomCode(), mp.getInviteUrl(), mp.getRoster());
     inGame = true;
-    ui.addChatMessage('', '🎬 Kadife Sinema — SALON 04\'e hoş geldin! M tuşuyla video açabilir, fuayedeki büfeden mısır alabilirsin.', '#2ee8a5', true);
+    ui.addChatMessage('', '🎬 SALON 04\'e hoş geldin! Sol ÇIKIŞ 02: Büfe & Atari • Sağ ÇIKIŞ 06: UNO Salonu • M: Kumanda • Space: Zıpla', '#2ee8a5', true);
   },
   onModalOpen: (id) => {
     player.releaseLock();
@@ -569,7 +651,7 @@ ui = createUIManager({
 });
 
 // =========================================================================
-// 10. MAIN 60FPS ANIMATION LOOP
+// 11. MAIN 60FPS ANIMATION LOOP
 // =========================================================================
 let lastTime = performance.now();
 let lastStateNetSend = 0;
@@ -584,15 +666,14 @@ function animate(now) {
   const allPlayerPositions = [];
 
   if (!inGame) {
-    // Cinematic slow camera showcase inside SALON 04 behind the lobby card!
     camera.position.set(Math.sin(elapsed * 0.22) * 2.2, 0.92, 5.25);
     camera.lookAt(0, 1.35, -11.4);
   } else {
     const pState = player.update(dt);
     allPlayerPositions.push(player.getPosition());
 
-    // Sync local player transform to peers at ~15Hz
-    if (now - lastStateNetSend > 65) {
+    // Sync local player transform, jump state, held item & laser aiming (~16Hz)
+    if (now - lastStateNetSend > 60) {
       lastStateNetSend = now;
       mp.send({
         type: 'state',
@@ -602,43 +683,53 @@ function animate(now) {
         yaw: Number(pState.yaw.toFixed(3)),
         pitch: Number(pState.pitch.toFixed(3)),
         moving: pState.moving,
+        inAir: pState.inAir,
+        activeSlot: interactions.getActiveSlot(),
+        laserActive: interactions.isHoldingLaser(),
         seatedSeatId: pState.seatedSeatId,
+        seatedUnoSeatId: pState.seatedUnoSeatId,
       });
     }
 
-    // Collect head hitboxes for popcorn collisions (remote players + NPCs)
     const headTargets = npcManager.getHitTargets();
     for (const rp of remotePlayers.values()) {
       headTargets.push(rp.avatar.headMesh);
     }
 
     interactions.update(dt, elapsed, pState.moving, headTargets);
-    audio.updateSpatial(pState.z, screen.isMovieActive());
+    audio.updateSpatial(pState.x, screen.isMovieActive());
 
-    // Update seek bar in Remote Modal (~4Hz)
     if (now - lastTimeBarUpdate > 250) {
       lastTimeBarUpdate = now;
       ui.updateTimeBar(screen.getEstimatedTime(), screen.getDuration());
     }
   }
 
-  // Smoothly interpolate all remote players
+  // Smoothly interpolate all remote players (including jumping, UNO seats, held items & poses!)
   for (const rp of remotePlayers.values()) {
     const t = rp.target;
     rp.avatar.root.position.x += (t.x - rp.avatar.root.position.x) * Math.min(1, dt * 11);
-    rp.avatar.root.position.y += (t.y - rp.avatar.root.position.y) * Math.min(1, dt * 11);
+    rp.avatar.root.position.y += (t.y - rp.avatar.root.position.y) * Math.min(1, dt * 12);
     rp.avatar.root.position.z += (t.z - rp.avatar.root.position.z) * Math.min(1, dt * 11);
 
-    const targetBodyYaw = t.seatedSeatId ? 0 : t.yaw;
+    let targetBodyYaw = t.yaw;
+    if (t.seatedSeatId) targetBodyYaw = 0;
+    else if (t.seatedUnoSeatId) {
+      const us = world.unoSeats.find((s) => s.id === t.seatedUnoSeatId);
+      if (us) targetBodyYaw = us.yaw;
+    }
+
     let diff = targetBodyYaw - rp.avatar.root.rotation.y;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     rp.avatar.root.rotation.y += diff * Math.min(1, dt * 11);
 
-    const headYawOffset = t.seatedSeatId ? t.yaw : 0;
+    const headYawOffset = (t.seatedSeatId || t.seatedUnoSeatId) ? (t.yaw - targetBodyYaw) : 0;
     rp.avatar.updatePose(dt, elapsed, {
-      seated: !!t.seatedSeatId,
+      seated: !!(t.seatedSeatId || t.seatedUnoSeatId),
       moving: !!t.moving,
+      inAir: !!t.inAir,
+      laserActive: !!t.laserActive,
       headPitch: t.pitch,
       headYawOffset,
     });
@@ -646,9 +737,10 @@ function animate(now) {
   }
 
   npcManager.update(dt, elapsed);
+  uno.update(dt);
   world.update(dt, elapsed, allPlayerPositions, screen.isMovieActive(), audio.isJukeboxActive());
 
-  // Project YouTube 2D screen box cleanly behind WebGL depth-tested cutout canvas!
+  // Update exact 8-DOF homography projection of YouTube player behind WebGL cutout!
   camera.updateMatrixWorld();
   screen.updateProjection(camera);
   webglRenderer.render(webglScene, camera);

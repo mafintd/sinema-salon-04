@@ -119,11 +119,13 @@
 
           <div class="controls-mini-card">
             <div class="ctrl-item"><kbd>WASD</kbd> Yürü</div>
+            <div class="ctrl-item"><kbd>Space</kbd> Zıpla / Kalk</div>
             <div class="ctrl-item"><kbd>E</kbd> Otur / Etkileş</div>
             <div class="ctrl-item"><kbd>C</kbd> Sinema Modu</div>
-            <div class="ctrl-item"><kbd>M</kbd> Sinema Kumandası</div>
+            <div class="ctrl-item"><kbd>M</kbd> Kumanda</div>
             <div class="ctrl-item"><kbd>T</kbd> Sohbet</div>
             <div class="ctrl-item"><kbd>1-3</kbd> Mısır / Lazer</div>
+            <div class="ctrl-item"><kbd>4-9</kbd> Tepki / Dans</div>
           </div>
         </div>
       </div>
@@ -213,7 +215,38 @@
         <button class="slot-btn emote-btn" data-emote="tomato" title="Domates At! (7)">
           <span class="slot-key">7</span><span class="slot-icon">🍅</span>
         </button>
+        <button class="slot-btn emote-btn" data-emote="wave" title="El Salla (8)">
+          <span class="slot-key">8</span><span class="slot-icon">👋</span>
+        </button>
+        <button class="slot-btn emote-btn" data-emote="dance" title="Dans Et! (9)">
+          <span class="slot-key">9</span><span class="slot-icon">💃</span>
+        </button>
       </div>
+    </div>
+
+    <!-- Non-blocking Bottom UNO Card Table HUD (shown while seated at UNO table) -->
+    <div id="uno-hud" class="hidden">
+      <div class="uno-top-row">
+        <div class="uno-status-wrap">
+          <span id="uno-active-color" class="uno-color-dot"></span>
+          <span id="uno-status-text">UNO Masası Hazır</span>
+        </div>
+        <div id="uno-players-strip" class="uno-players-strip"></div>
+        <div class="uno-actions">
+          <button id="btn-uno-start" class="btn-gold-sm" type="button">▶ Başlat (Botlarla / Oyuncularla)</button>
+          <button id="btn-uno-draw" class="btn-ghost-sm" type="button" disabled>🃏 Kart Çek</button>
+          <button id="btn-uno-call" class="btn-tomato" type="button">UNO!</button>
+          <button id="btn-uno-stand" class="btn-ghost-sm" type="button">Kalk (E)</button>
+        </div>
+      </div>
+      <div id="uno-color-picker" class="uno-color-picker hidden">
+        <span>Renk Seç:</span>
+        <button class="uno-color-btn red" data-color="red" type="button">Kırmızı</button>
+        <button class="uno-color-btn blue" data-color="blue" type="button">Mavi</button>
+        <button class="uno-color-btn green" data-color="green" type="button">Yeşil</button>
+        <button class="uno-color-btn yellow" data-color="yellow" type="button">Sarı</button>
+      </div>
+      <div id="uno-hand" class="uno-hand"></div>
     </div>
 
     <!-- Toast Notifications -->

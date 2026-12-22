@@ -83,16 +83,17 @@ export function createExitSignTexture(label) {
   });
 }
 
-// Number plaque below exit sign ("01", "02", "06")
+// Number or short room label plaque below exit sign ("01", "02", "BÜFE • ATARİ", "UNO SALONU")
 export function createPlaqueTexture(text, bg = '#241a24', fg = '#e8cf9b') {
-  return makeCanvasTexture(256, 128, (ctx, w, h) => {
+  return makeCanvasTexture(512, 128, (ctx, w, h) => {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(231, 192, 115, 0.55)';
-    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(231, 192, 115, 0.6)';
+    ctx.lineWidth = 8;
     ctx.strokeRect(8, 8, w - 16, h - 16);
     ctx.fillStyle = fg;
-    ctx.font = 'bold 62px Georgia, serif';
+    const fontSize = text.length <= 3 ? 72 : text.length <= 8 ? 50 : 38;
+    ctx.font = `bold ${fontSize}px Georgia, serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, w / 2, h / 2 + 2);

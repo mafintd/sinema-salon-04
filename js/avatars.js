@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { NPC_PRESETS } from './config.js';
+import { createPopcornStripeTexture } from './textures.js';
+
+let sharedPopcornTex = null;
+function getPopcornTex() {
+  if (!sharedPopcornTex) sharedPopcornTex = createPopcornStripeTexture();
+  return sharedPopcornTex;
+}
 
 function createTextSprite(text, opts = {}) {
   const canvas = document.createElement('canvas');
@@ -50,99 +57,253 @@ export function createAvatarMesh(profile = {}, id = 'player') {
   const root = new THREE.Group();
   const skinMat = new THREE.MeshStandardMaterial({
     color: profile.skinColor || '#e5b899',
-    roughness: 0.72,
+    roughness: 0.68,
     flatShading: true,
   });
   const hairMat = new THREE.MeshStandardMaterial({
     color: profile.hairColor || '#241a1d',
-    roughness: 0.85,
+    roughness: 0.82,
     flatShading: true,
   });
   const shirtMat = new THREE.MeshStandardMaterial({
     color: profile.shirtColor || '#9e2a3b',
-    roughness: 0.82,
+    roughness: 0.78,
     flatShading: true,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: 0x242838,
-    roughness: 0.88,
+    color: 0x262b3d,
+    roughness: 0.85,
     flatShading: true,
   });
+  const shoeMat = new THREE.MeshStandardMaterial({
+    color: 0xeae1d8,
+    roughness: 0.6,
+    flatShading: true,
+  });
+  const soleMat = new THREE.MeshStandardMaterial({
+    color: 0x231d22,
+    roughness: 0.85,
+  });
 
-  // Body pivot shifts down cleanly when sitting
+  // Body pivot shifts cleanly for sitting, jumping & dancing
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  // Legs
-  const legGeo = new THREE.BoxGeometry(0.19, 0.56, 0.2);
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.14, 0.58, 0);
-  const leftLegMesh = new THREE.Mesh(legGeo, pantsMat);
-  leftLegMesh.position.y = -0.28;
-  leftLeg.add(leftLegMesh);
-  bodyGroup.add(leftLeg);
+  // =========================================================================
+  // SCULPTED ROUNDED LEGS & SNEAKERS
+  // =========================================================================
+  function buildLeg(xPos) {
+    const pivot = new THREE.Group();
+    pivot.position.set(xPos, 0.58, 0);
 
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.14, 0.58, 0);
-  const rightLegMesh = new THREE.Mesh(legGeo, pantsMat);
-  rightLegMesh.position.y = -0.28;
-  rightLeg.add(rightLegMesh);
-  bodyGroup.add(rightLeg);
+    const legCapsule = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.34, 4, 8), pantsMat);
+    legCapsule.position.y = -0.24;
+    pivot.add(legCapsule);
 
-  // Torso (cozy sweater)
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.34), shirtMat);
-  torso.position.set(0, 0.9, 0);
+    // Cute rounded sneaker facing -Z
+    const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 6), shoeMat);
+    shoe.scale.set(0.95, 0.62, 1.38);
+    shoe.position.set(0, -0.5, -0.05);
+    pivot.add(shoe);
+
+    const sole = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.04, 8), soleMat);
+    sole.scale.set(0.95, 1, 1.32);
+    sole.position.set(0, -0.555, -0.05);
+    pivot.add(sole);
+
+    return pivot;
+  }
+
+  const leftLeg = buildLeg(-0.145);
+  const rightLeg = buildLeg(0.145);
+  bodyGroup.add(leftLeg, rightLeg);
+
+  // =========================================================================
+  // SCULPTED HOODIE TORSO & COLLAR (no boxy rectangles!)
+  // =========================================================================
+  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.275, 10, 8), pantsMat);
+  hips.scale.set(1.02, 0.56, 0.72);
+  hips.position.set(0, 0.59, 0);
+  bodyGroup.add(hips);
+
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.295, 0.54, 10), shirtMat);
+  torso.scale.set(1.05, 1.0, 0.74);
+  torso.position.set(0, 0.88, 0);
   bodyGroup.add(torso);
 
-  // Arms
-  const armGeo = new THREE.BoxGeometry(0.16, 0.5, 0.16);
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.37, 1.15, 0);
-  const laMesh = new THREE.Mesh(armGeo, shirtMat);
-  laMesh.position.y = -0.22;
-  leftArm.add(laMesh);
-  bodyGroup.add(leftArm);
+  // Rounded shoulder yoke
+  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), shirtMat);
+  shoulders.scale.set(1.12, 0.45, 0.72);
+  shoulders.position.set(0, 1.13, 0);
+  bodyGroup.add(shoulders);
 
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.37, 1.15, 0);
-  const raMesh = new THREE.Mesh(armGeo, shirtMat);
-  raMesh.position.y = -0.22;
-  rightArm.add(raMesh);
-  bodyGroup.add(rightArm);
+  // Cozy hoodie collar ring + neck
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.055, 6, 12), shirtMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(0, 1.18, 0);
+  bodyGroup.add(collar);
 
-  // Head Group (matches the charming faceted low-poly heads in reference screenshot!)
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.14, 8), skinMat);
+  neck.position.set(0, 1.24, 0);
+  bodyGroup.add(neck);
+
+  // =========================================================================
+  // SCULPTED CAPSULE ARMS & HANDS (+X rotation swings FORWARD toward -Z!)
+  // =========================================================================
+  function buildArm(xPos) {
+    const pivot = new THREE.Group();
+    pivot.position.set(xPos, 1.12, 0);
+
+    const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), shirtMat);
+    pivot.add(shoulderCap);
+
+    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.29, 4, 8), shirtMat);
+    sleeve.position.set(0, -0.21, 0);
+    pivot.add(sleeve);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), skinMat);
+    hand.position.set(0, -0.44, 0);
+    pivot.add(hand);
+
+    return { pivot, hand };
+  }
+
+  const leftArmObj = buildArm(-0.34);
+  const rightArmObj = buildArm(0.34);
+  const leftArm = leftArmObj.pivot;
+  const rightArm = rightArmObj.pivot;
+  bodyGroup.add(leftArm, rightArm);
+
+  // =========================================================================
+  // HELD 3D PROPS ON RIGHT HAND (Visible to all other players!)
+  // =========================================================================
+  const propAnchor = new THREE.Group();
+  propAnchor.position.set(0, -0.46, -0.05);
+  rightArm.add(propAnchor);
+
+  // Prop 1: Mini striped popcorn bucket
+  const popcornProp = new THREE.Group();
+  const ppBucket = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.08, 0.21, 10),
+    new THREE.MeshStandardMaterial({ map: getPopcornTex(), roughness: 0.6 })
+  );
+  popcornProp.add(ppBucket);
+  const ppKernelGeo = new THREE.IcosahedronGeometry(0.036, 0);
+  const ppKernelMat = new THREE.MeshStandardMaterial({ color: 0xffe484, flatShading: true });
+  for (let i = 0; i < 6; i++) {
+    const k = new THREE.Mesh(ppKernelGeo, ppKernelMat);
+    const a = (i / 6) * Math.PI * 2;
+    k.position.set(Math.cos(a) * 0.048, 0.11 + (i % 2) * 0.02, Math.sin(a) * 0.048);
+    popcornProp.add(k);
+  }
+  popcornProp.position.set(0, -0.04, -0.08);
+  popcornProp.rotation.x = -0.35;
+  propAnchor.add(popcornProp);
+
+  // Prop 2: 3D Laser pointer pen
+  const laserProp = new THREE.Group();
+  const penBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.02, 0.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0x201e26, roughness: 0.3, metalness: 0.75 })
+  );
+  penBody.rotation.x = Math.PI / 2;
+  laserProp.add(penBody);
+  const laserTipMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.025, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x3bf5b0 })
+  );
+  laserTipMesh.position.set(0, 0, -0.115);
+  laserProp.add(laserTipMesh);
+  laserProp.position.set(0, -0.02, -0.1);
+  laserProp.visible = false;
+  propAnchor.add(laserProp);
+
+  // Prop 'cards': Mini fan of 4 colorful UNO cards
+  const cardsProp = new THREE.Group();
+  const cardColors = [0xe83b3b, 0x3482f2, 0x22bf6b, 0xf2c92e];
+  cardColors.forEach((c, i) => {
+    const card = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.135, 0.008),
+      new THREE.MeshStandardMaterial({ color: c, roughness: 0.4 })
+    );
+    card.position.set((i - 1.5) * 0.032, 0, -0.06 - i * 0.004);
+    card.rotation.z = -(i - 1.5) * 0.18;
+    cardsProp.add(card);
+  });
+  cardsProp.rotation.x = -0.3;
+  cardsProp.visible = false;
+  propAnchor.add(cardsProp);
+
+  let currentHeldSlot = 1;
+  function setHeldSlot(slot) {
+    currentHeldSlot = slot;
+    popcornProp.visible = slot === 1;
+    laserProp.visible = slot === 2;
+    cardsProp.visible = slot === 'cards';
+  }
+  setHeldSlot(1);
+
+  function getLaserTipWorldPos(outVec) {
+    laserTipMesh.getWorldPosition(outVec);
+    return outVec;
+  }
+
+  // =========================================================================
+  // SCULPTED HEAD (Expressive Eyes + Blink, Nose, Rosy Cheeks, Ears, Hair)
+  // =========================================================================
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.46, 0);
+  headGroup.position.set(0, 1.48, 0);
   bodyGroup.add(headGroup);
 
-  const headMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 1), skinMat);
-  headMesh.scale.set(1.0, 1.06, 0.96);
+  const headMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.265, 1), skinMat);
+  headMesh.scale.set(1.0, 1.05, 0.96);
   headMesh.userData = { hitTargetId: id, hitTargetName: profile.name || 'İzleyici' };
   headGroup.add(headMesh);
 
-  // Cute low-poly ears on both sides (very prominent from behind in theater seats!)
-  const earGeo = new THREE.IcosahedronGeometry(0.08, 0);
+  // Cute ears
+  const earGeo = new THREE.SphereGeometry(0.068, 7, 6);
   const leftEar = new THREE.Mesh(earGeo, skinMat);
-  leftEar.position.set(-0.26, -0.02, 0.02);
-  headGroup.add(leftEar);
-  const rightEar = new THREE.Mesh(earGeo, skinMat);
-  rightEar.position.set(0.26, -0.02, 0.02);
-  headGroup.add(rightEar);
+  leftEar.scale.set(0.65, 1, 0.9);
+  leftEar.position.set(-0.26, -0.01, 0.02);
+  const rightEar = leftEar.clone();
+  rightEar.position.x = 0.26;
+  headGroup.add(leftEar, rightEar);
 
-  // Expressive eyes (on -Z front face since avatar faces -Z toward screen!)
+  // Tiny sculpted nose facing -Z
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 6), skinMat);
+  nose.position.set(0, -0.035, -0.255);
+  headGroup.add(nose);
+
+  // Glossy eyes with white catchlights & periodic blinking
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x161116 });
-  const eyeGeo = new THREE.SphereGeometry(0.032, 6, 6);
-  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-  leftEye.position.set(-0.09, 0.03, -0.23);
-  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-  rightEye.position.set(0.09, 0.03, -0.23);
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const eyeGeo = new THREE.SphereGeometry(0.036, 7, 6);
+  const glintGeo = new THREE.SphereGeometry(0.013, 5, 5);
+  const leftEye = new THREE.Group();
+  leftEye.position.set(-0.095, 0.025, -0.228);
+  leftEye.add(new THREE.Mesh(eyeGeo, eyeMat));
+  const lg = new THREE.Mesh(glintGeo, glintMat);
+  lg.position.set(-0.012, 0.014, -0.028);
+  leftEye.add(lg);
+  const rightEye = leftEye.clone();
+  rightEye.position.x = 0.095;
   headGroup.add(leftEye, rightEye);
 
-  // Stylized low-poly Hair Styles
+  // Subtle rosy cheeks
+  const cheekMat = new THREE.MeshBasicMaterial({ color: 0xe68484, transparent: true, opacity: 0.42 });
+  const cheekGeo = new THREE.CircleGeometry(0.044, 8);
+  const lCheek = new THREE.Mesh(cheekGeo, cheekMat);
+  lCheek.rotation.y = Math.PI;
+  lCheek.position.set(-0.145, -0.055, -0.215);
+  const rCheek = lCheek.clone();
+  rCheek.position.x = 0.145;
+  headGroup.add(lCheek, rCheek);
+
+  // Stylized Hair Styles
   const style = profile.hairStyle || 'short';
   const hairGroup = new THREE.Group();
   if (style === 'short') {
-    const cap = new THREE.Mesh(new THREE.IcosahedronGeometry(0.295, 1), hairMat);
+    const cap = new THREE.Mesh(new THREE.IcosahedronGeometry(0.285, 1), hairMat);
     cap.scale.set(1.04, 0.88, 1.06);
     cap.position.set(0, 0.09, 0.04);
     hairGroup.add(cap);
@@ -162,12 +323,12 @@ export function createAvatarMesh(profile = {}, id = 'player') {
       [-0.2, 0.05, 0.12], [0.2, 0.05, 0.12],
     ];
     for (const [ox, oy, oz] of offsets) {
-      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 0), hairMat);
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.145, 0), hairMat);
       puff.position.set(ox, oy, oz);
       hairGroup.add(puff);
     }
   } else if (style === 'bun') {
-    const cap = new THREE.Mesh(new THREE.IcosahedronGeometry(0.285, 1), hairMat);
+    const cap = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 1), hairMat);
     cap.scale.set(1.02, 0.86, 1.02);
     cap.position.set(0, 0.08, 0.04);
     const bun = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 0), hairMat);
@@ -179,10 +340,10 @@ export function createAvatarMesh(profile = {}, id = 'player') {
       roughness: 0.92,
       flatShading: true,
     });
-    const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(0.29, 1), beanieMat);
+    const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(0.285, 1), beanieMat);
     dome.scale.set(1.02, 0.92, 1.02);
     dome.position.set(0, 0.12, 0.02);
-    const brim = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.06, 6, 12), beanieMat);
+    const brim = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.06, 6, 12), beanieMat);
     brim.rotation.x = Math.PI / 2;
     brim.position.set(0, 0.09, 0.02);
     const pom = new THREE.Mesh(new THREE.IcosahedronGeometry(0.08, 0), new THREE.MeshStandardMaterial({ color: 0xf7ebd2, flatShading: true }));
@@ -193,47 +354,38 @@ export function createAvatarMesh(profile = {}, id = 'player') {
 
   // Nameplate & Speech/Emote Sprites
   const nameTag = createTextSprite(profile.name || 'İzleyici', {
-    width: 384,
-    height: 86,
-    scaleX: 1.0,
-    scaleY: 0.23,
+    width: 384, height: 86, scaleX: 1.0, scaleY: 0.23,
     font: 'bold 34px "Segoe UI", sans-serif',
   });
-  nameTag.sprite.position.set(0, 2.02, 0);
+  nameTag.sprite.position.set(0, 2.04, 0);
   bodyGroup.add(nameTag.sprite);
 
   const speechBubble = createTextSprite('', {
-    width: 640,
-    height: 120,
-    scaleX: 1.85,
-    scaleY: 0.36,
-    bg: 'rgba(252, 244, 232, 0.94)',
-    border: '#e7c073',
-    color: '#1c0c12',
+    width: 640, height: 120, scaleX: 1.85, scaleY: 0.36,
+    bg: 'rgba(252, 244, 232, 0.94)', border: '#e7c073', color: '#1c0c12',
     font: 'bold 32px "Segoe UI", sans-serif',
   });
-  speechBubble.sprite.position.set(0, 2.42, 0);
+  speechBubble.sprite.position.set(0, 2.44, 0);
   speechBubble.sprite.visible = false;
   bodyGroup.add(speechBubble.sprite);
 
   const emoteBubble = createTextSprite('', {
-    width: 220,
-    height: 140,
-    scaleX: 0.72,
-    scaleY: 0.48,
-    bg: 'rgba(20, 9, 15, 0.84)',
-    border: '#e7c073',
-    color: '#ffffff',
+    width: 220, height: 140, scaleX: 0.72, scaleY: 0.48,
+    bg: 'rgba(20, 9, 15, 0.84)', border: '#e7c073', color: '#ffffff',
     font: 'bold 64px "Segoe UI Emoji", "Segoe UI", sans-serif',
   });
-  emoteBubble.sprite.position.set(0, 2.38, 0);
+  emoteBubble.sprite.position.set(0, 2.4, 0);
   emoteBubble.sprite.visible = false;
   bodyGroup.add(emoteBubble.sprite);
 
+  // Animation state
   let speechTimer = 0;
   let emoteTimer = 0;
   let activeEmote = null;
+  let actionTimer = 0;
+  let activeAction = null;
   let walkPhase = 0;
+  let blinkTimer = 1.5 + Math.random() * 3.5;
 
   function showSpeech(msg) {
     speechBubble.setText(msg);
@@ -242,73 +394,164 @@ export function createAvatarMesh(profile = {}, id = 'player') {
 
   function triggerEmote(type) {
     activeEmote = type;
-    emoteTimer = 2.4;
-    const iconMap = { clap: '👏', laugh: '😂', shhh: '🤫', tomato: '🍅', star: '⭐' };
+    emoteTimer = type === 'dance' ? 4.0 : type === 'wave' ? 2.8 : 2.4;
+    const iconMap = {
+      clap: '👏', laugh: '😂', shhh: '🤫', tomato: '🍅',
+      star: '⭐', wave: '👋', dance: '💃', uno: '🃏',
+    };
     emoteBubble.setText(iconMap[type] || '✨');
   }
 
+  function triggerAction(type) {
+    activeAction = type;
+    actionTimer = type === 'eat' ? 0.65 : 0.45;
+  }
+
+  // NOTE: Avatar faces -Z, so POSITIVE rotation.x swings arms & legs FORWARD!
   function updatePose(dt, elapsed, state) {
     const seated = !!state.seated;
-    const moving = !!state.moving && !seated;
+    const inAir = !!state.inAir && !seated;
+    const moving = !!state.moving && !seated && !inAir;
+    const laserActive = !!state.laserActive;
 
-    // Seated vs standing posture
+    // Blinking eyes
+    blinkTimer -= dt;
+    const blinking = blinkTimer < 0.12;
+    const eyeScaleY = blinking ? 0.12 : 1.0;
+    leftEye.scale.y = eyeScaleY;
+    rightEye.scale.y = eyeScaleY;
+    if (blinkTimer <= 0) blinkTimer = 2.4 + Math.random() * 3.6;
+
+    // Base body sway & breathing
+    let bodyY = seated ? -0.34 : Math.sin(elapsed * 2.1) * 0.014;
+    let bodyTiltZ = 0;
+    let bodyRotY = 0;
+
+    // Legs pose
     if (seated) {
-      bodyGroup.position.y = -0.34;
-      leftLeg.rotation.x = -Math.PI * 0.48;
-      rightLeg.rotation.x = -Math.PI * 0.48;
+      leftLeg.rotation.x = Math.PI * 0.48; // Knees forward toward -Z!
+      rightLeg.rotation.x = Math.PI * 0.48;
+    } else if (inAir) {
+      leftLeg.rotation.x = 0.42;
+      rightLeg.rotation.x = -0.32;
+    } else if (moving) {
+      walkPhase += dt * 10.0;
+      const swing = Math.sin(walkPhase) * 0.58;
+      leftLeg.rotation.x = swing;
+      rightLeg.rotation.x = -swing;
+      bodyY += Math.abs(Math.sin(walkPhase)) * 0.04;
+      bodyTiltZ = Math.sin(walkPhase) * 0.035;
     } else {
-      bodyGroup.position.y = 0;
-      if (moving) {
-        walkPhase += dt * 9.5;
-        leftLeg.rotation.x = Math.sin(walkPhase) * 0.55;
-        rightLeg.rotation.x = -Math.sin(walkPhase) * 0.55;
+      leftLeg.rotation.x *= 0.82;
+      rightLeg.rotation.x *= 0.82;
+    }
+
+    // Default arms pose
+    let lArmX = seated ? 0.52 : 0.04;
+    let lArmZ = seated ? 0.14 : 0.1;
+    let rArmX = seated ? 0.52 : (currentHeldSlot === 1 ? 0.46 : currentHeldSlot === 'cards' ? 0.68 : 0.04);
+    let rArmZ = seated ? -0.14 : -0.1;
+    let headPitchAdd = 0;
+
+    if (moving && !seated) {
+      const aSwing = Math.sin(walkPhase) * 0.52;
+      lArmX = -aSwing;
+      if (currentHeldSlot !== 1 && currentHeldSlot !== 'cards') {
+        rArmX = aSwing;
       } else {
-        leftLeg.rotation.x *= 0.85;
-        rightLeg.rotation.x *= 0.85;
+        rArmX = 0.45 + aSwing * 0.18;
       }
     }
 
-    // Head look pitch + slight yaw offset
-    headGroup.rotation.x = THREE.MathUtils.clamp(state.headPitch || 0, -0.6, 0.6);
-    headGroup.rotation.y = THREE.MathUtils.clamp(state.headYawOffset || 0, -1.3, 1.3);
+    if (inAir) {
+      lArmX = 0.55;
+      lArmZ = 0.48;
+      rArmX = 0.55;
+      rArmZ = -0.48;
+    }
 
-    // Arm animation (emoting vs walking vs idle)
+    // Laser aiming overrides right arm forward cleanly along pitch!
+    if (laserActive && currentHeldSlot === 2) {
+      rArmX = Math.PI / 2 + THREE.MathUtils.clamp(state.headPitch || 0, -0.55, 0.55);
+      rArmZ = -0.06;
+    }
+
+    // Short action animations (eat popcorn / throw popcorn)
+    if (actionTimer > 0) {
+      actionTimer -= dt;
+      if (activeAction === 'eat') {
+        const p = Math.sin((1 - actionTimer / 0.65) * Math.PI);
+        rArmX = 0.5 + p * 1.45;
+        rArmZ = -0.12 - p * 0.34;
+        headPitchAdd -= p * 0.12;
+      } else if (activeAction === 'throw') {
+        const p = Math.sin((1 - actionTimer / 0.45) * Math.PI);
+        rArmX = 0.6 + p * 1.3;
+        rArmZ = -0.08;
+      }
+      if (actionTimer <= 0) activeAction = null;
+    }
+
+    // Full expressive FRONT-FACING Emotes!
     if (emoteTimer > 0) {
       emoteTimer -= dt;
       if (activeEmote === 'clap') {
-        const c = Math.abs(Math.sin(elapsed * 16));
-        leftArm.rotation.x = -1.1;
-        rightArm.rotation.x = -1.1;
-        leftArm.rotation.z = -0.25 - c * 0.35;
-        rightArm.rotation.z = 0.25 + c * 0.35;
+        // Both arms forward in front of chest clapping together!
+        const c = Math.abs(Math.sin(elapsed * 15));
+        lArmX = 1.28;
+        rArmX = 1.28;
+        lArmZ = -0.34 - c * 0.28;
+        rArmZ = 0.34 + c * 0.28;
       } else if (activeEmote === 'laugh') {
-        bodyGroup.position.y += Math.abs(Math.sin(elapsed * 14)) * 0.06;
-        leftArm.rotation.x = -0.4;
-        rightArm.rotation.x = -0.4;
+        // Happy bouncing holding belly in front!
+        bodyY += Math.abs(Math.sin(elapsed * 14)) * 0.065;
+        headPitchAdd += 0.14;
+        lArmX = 0.85;
+        rArmX = 0.85;
+        lArmZ = -0.35;
+        rArmZ = 0.35;
       } else if (activeEmote === 'shhh') {
-        rightArm.rotation.x = -1.45;
-        rightArm.rotation.z = 0.25;
-      } else {
-        rightArm.rotation.x = -1.2 + Math.sin(elapsed * 10) * 0.3;
+        // Right index up directly in front of mouth!
+        rArmX = 1.88;
+        rArmZ = 0.34;
+      } else if (activeEmote === 'wave') {
+        // High cheerful wave side-to-side!
+        rArmX = 2.55;
+        rArmZ = -0.45 + Math.sin(elapsed * 12) * 0.35;
+      } else if (activeEmote === 'dance') {
+        // Joyful groove!
+        const groove = Math.sin(elapsed * 10);
+        bodyY += Math.abs(groove) * 0.08;
+        bodyTiltZ = groove * 0.12;
+        bodyRotY = Math.sin(elapsed * 5) * 0.25;
+        lArmX = 1.15 + groove * 0.85;
+        rArmX = 1.15 - groove * 0.85;
+        lArmZ = 0.35;
+        rArmZ = -0.35;
+      } else if (activeEmote === 'tomato') {
+        rArmX = 1.65;
       }
-      emoteBubble.sprite.position.y = 2.34 + Math.sin(elapsed * 6) * 0.07;
+      emoteBubble.sprite.position.y = 2.38 + Math.sin(elapsed * 6) * 0.06;
       if (emoteTimer <= 0) {
         emoteBubble.sprite.visible = false;
         activeEmote = null;
       }
-    } else if (moving) {
-      leftArm.rotation.x = -Math.sin(walkPhase) * 0.48;
-      rightArm.rotation.x = Math.sin(walkPhase) * 0.48;
-      leftArm.rotation.z = 0;
-      rightArm.rotation.z = 0;
-    } else {
-      leftArm.rotation.x = seated ? -0.55 : 0;
-      rightArm.rotation.x = seated ? -0.55 : 0;
-      leftArm.rotation.z = 0;
-      rightArm.rotation.z = 0;
     }
 
-    // Speech bubble countdown
+    // Apply smoothly
+    const smooth = Math.min(1, dt * 16);
+    leftArm.rotation.x += (lArmX - leftArm.rotation.x) * smooth;
+    leftArm.rotation.z += (lArmZ - leftArm.rotation.z) * smooth;
+    rightArm.rotation.x += (rArmX - rightArm.rotation.x) * smooth;
+    rightArm.rotation.z += (rArmZ - rightArm.rotation.z) * smooth;
+
+    bodyGroup.position.y = bodyY;
+    bodyGroup.rotation.z += (bodyTiltZ - bodyGroup.rotation.z) * smooth;
+    bodyGroup.rotation.y += (bodyRotY - bodyGroup.rotation.y) * smooth;
+
+    headGroup.rotation.x = THREE.MathUtils.clamp((state.headPitch || 0) + headPitchAdd, -0.65, 0.65);
+    headGroup.rotation.y = THREE.MathUtils.clamp(state.headYawOffset || 0, -1.35, 1.35);
+
     if (speechTimer > 0) {
       speechTimer -= dt;
       if (speechTimer <= 0) speechBubble.sprite.visible = false;
@@ -324,6 +567,9 @@ export function createAvatarMesh(profile = {}, id = 'player') {
     headMesh,
     showSpeech,
     triggerEmote,
+    triggerAction,
+    setHeldSlot,
+    getLaserTipWorldPos,
     updatePose,
     setCinemaModeVisibility,
   };
@@ -346,8 +592,9 @@ export function createNPCManager(scene, seats) {
       const npcId = `npc-${i}`;
       seat.occupiedBy = npcId;
       const avatar = createAvatarMesh(preset, npcId);
+      avatar.setHeldSlot(i % 2 === 0 ? 1 : 3);
       avatar.root.position.set(seat.x, seat.y + 0.06, seat.z - 0.02);
-      avatar.root.rotation.y = 0; // Face -Z toward screen
+      avatar.root.rotation.y = 0;
       scene.add(avatar.root);
 
       npcs.push({
@@ -363,9 +610,7 @@ export function createNPCManager(scene, seats) {
 
   function clearNPCs() {
     for (const npc of npcs) {
-      if (npc.seat.occupiedBy === npc.id) {
-        npc.seat.occupiedBy = null;
-      }
+      if (npc.seat.occupiedBy === npc.id) npc.seat.occupiedBy = null;
       scene.remove(npc.avatar.root);
     }
     npcs.length = 0;
@@ -390,9 +635,7 @@ export function createNPCManager(scene, seats) {
   }
 
   function setCinemaMode(inCinemaMode) {
-    for (const npc of npcs) {
-      npc.avatar.setCinemaModeVisibility(inCinemaMode);
-    }
+    for (const npc of npcs) npc.avatar.setCinemaModeVisibility(inCinemaMode);
   }
 
   function update(dt, elapsed) {
@@ -427,7 +670,6 @@ export function drawAvatarPreview2D(canvas, profile) {
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Soft stage spotlight glow
   const glow = ctx.createRadialGradient(w / 2, h * 0.45, 10, w / 2, h * 0.45, 95);
   glow.addColorStop(0, 'rgba(231, 192, 115, 0.28)');
   glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
@@ -437,7 +679,6 @@ export function drawAvatarPreview2D(canvas, profile) {
   const cx = w / 2;
   const cy = h * 0.46;
 
-  // Shoulders / Sweater
   ctx.fillStyle = profile.shirtColor;
   ctx.beginPath();
   ctx.roundRect(cx - 56, cy + 44, 112, 68, 28);
@@ -445,22 +686,18 @@ export function drawAvatarPreview2D(canvas, profile) {
   ctx.fillStyle = 'rgba(0,0,0,0.18)';
   ctx.fillRect(cx - 18, cy + 44, 36, 12);
 
-  // Neck
   ctx.fillStyle = profile.skinColor;
   ctx.fillRect(cx - 14, cy + 28, 28, 22);
 
-  // Ears
   ctx.beginPath();
   ctx.arc(cx - 42, cy + 2, 12, 0, Math.PI * 2);
   ctx.arc(cx + 42, cy + 2, 12, 0, Math.PI * 2);
   ctx.fill();
 
-  // Head
   ctx.beginPath();
   ctx.arc(cx, cy, 42, 0, Math.PI * 2);
   ctx.fill();
 
-  // Hair styles
   ctx.fillStyle = profile.hairColor;
   if (profile.hairStyle === 'short') {
     ctx.beginPath();
@@ -498,11 +735,22 @@ export function drawAvatarPreview2D(canvas, profile) {
     ctx.fill();
   }
 
-  // Cute Eyes & Smile
   ctx.fillStyle = '#181116';
   ctx.beginPath();
   ctx.arc(cx - 14, cy + 2, 4.5, 0, Math.PI * 2);
   ctx.arc(cx + 14, cy + 2, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(cx - 15.5, cy + 0.5, 1.5, 0, Math.PI * 2);
+  ctx.arc(cx + 12.5, cy + 0.5, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(230, 132, 132, 0.35)';
+  ctx.beginPath();
+  ctx.arc(cx - 22, cy + 12, 6, 0, Math.PI * 2);
+  ctx.arc(cx + 22, cy + 12, 6, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.strokeStyle = '#6d3d35';

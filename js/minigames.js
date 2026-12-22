@@ -8,7 +8,7 @@ export function createMiniGamesManager(audio, world, callbacks) {
 
   function ensureScore(id, name) {
     if (!scores.has(id)) {
-      scores.set(id, { name: name || 'İzleyici', baskets: 0, hits: 0, snake: 0, pongWins: 0 });
+      scores.set(id, { name: name || 'İzleyici', baskets: 0, hits: 0, snake: 0, pongWins: 0, unoWins: 0 });
     } else if (name) {
       scores.get(id).name = name;
     }
@@ -58,10 +58,10 @@ export function createMiniGamesManager(audio, world, callbacks) {
     const container = document.getElementById('scoreboard-body');
     if (!container) return;
     const rows = Array.from(scores.values()).sort(
-      (a, b) => (b.baskets * 3 + b.hits + b.snake + b.pongWins * 5) - (a.baskets * 3 + a.hits + a.snake + a.pongWins * 5)
+      (a, b) => (b.baskets * 3 + b.hits + b.snake + b.pongWins * 5 + (b.unoWins || 0) * 6) - (a.baskets * 3 + a.hits + a.snake + a.pongWins * 5 + (a.unoWins || 0) * 6)
     );
     if (rows.length === 0) {
-      container.innerHTML = '<div class="queue-empty">Henüz skor yok — fuayede mısır basketi at veya atari oyna!</div>';
+      container.innerHTML = '<div class="queue-empty">Henüz skor yok — yan odalarda mısır basketi, atari veya UNO oyna!</div>';
       return;
     }
     container.innerHTML = `
@@ -73,6 +73,7 @@ export function createMiniGamesManager(audio, world, callbacks) {
             <th>🍿 İsabet</th>
             <th>🐍 Yılan</th>
             <th>🏓 Pong</th>
+            <th>🃏 UNO</th>
           </tr>
         </thead>
         <tbody>
@@ -83,6 +84,7 @@ export function createMiniGamesManager(audio, world, callbacks) {
               <td>${r.hits}</td>
               <td>${r.snake}</td>
               <td>${r.pongWins}</td>
+              <td>${r.unoWins || 0}</td>
             </tr>
           `).join('')}
         </tbody>
