@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KADİFE SİNEMA — SALON 04</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js"
+      }
+    }
+  </script>
+  <script src="./vendor/peerjs.min.js"></script>
+</head>
+<body>
+  <!-- 3D Layers: CSS3D (YouTube IFrame) sits directly behind WebGL cutout canvas -->
+  <div id="css3d-layer"></div>
+  <div id="webgl-layer"></div>
+
+  <!-- Hidden video sink for WebRTC Screen Share VideoTexture -->
+  <video id="screenshare-video" autoplay playsinline style="display:none;"></video>
+
+  <!-- LOBBY / AVATAR CREATOR OVERLAY -->
+  <div id="lobby-overlay" class="overlay-backdrop">
+    <div class="lobby-card">
+      <div class="lobby-header">
+        <div class="artdeco-badge">KADİFE SİNEMA</div>
+        <h1 class="lobby-title">SALON 04</h1>
+        <p class="lobby-sub">Arkadaşlarınla buluş, mısırını kap, koltuğa kurul ve birlikte izle.</p>
+      </div>
+
+      <div class="lobby-body">
+        <!-- Left: Avatar Customization + Live 2D Preview -->
+        <div class="lobby-col avatar-col">
+          <div class="section-label">KARAKTERİN</div>
+          <div class="avatar-preview-wrap">
+            <canvas id="avatar-preview-canvas" width="220" height="220"></canvas>
+            <div id="avatar-preview-name" class="preview-nameplate">İzleyici</div>
+          </div>
+
+          <div class="field-group">
+            <label for="input-nickname">İsmin</label>
+            <input id="input-nickname" type="text" maxlength="16" placeholder="Örn: Mert, Zeynep..." value="" />
+          </div>
+
+          <div class="field-group">
+            <label>Saç Stili</label>
+            <div id="hair-style-picker" class="pill-row"></div>
+          </div>
+
+          <div class="color-grid">
+            <div class="field-group">
+              <label>Saç Rengi</label>
+              <div id="hair-color-picker" class="swatch-row"></div>
+            </div>
+            <div class="field-group">
+              <label>Ten Rengi</label>
+              <div id="skin-color-picker" class="swatch-row"></div>
+            </div>
+            <div class="field-group">
+              <label>Kıyafet</label>
+              <div id="shirt-color-picker" class="swatch-row"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Room / Mode Selection -->
+        <div class="lobby-col room-col">
+          <div class="section-label">SALON GİRİŞİ</div>
+
+          <div class="mode-tabs">
+            <button class="mode-tab active" data-mode="host">Oda Kur</button>
+            <button class="mode-tab" data-mode="join">Odaya Katıl</button>
+            <button class="mode-tab" data-mode="solo">Tek Başına</button>
+          </div>
+
+          <div id="mode-panel-host" class="mode-panel active">
+            <p class="mode-desc">Özel bir salon aç, davet linkini arkadaşlarına at (2–8 kişi için WebRTC ile sıfır kurulum).</p>
+            <div class="field-group">
+              <label for="input-host-code">Oda Kodu (isteğe bağlı)</label>
+              <div class="inline-input">
+                <input id="input-host-code" type="text" maxlength="10" placeholder="Otomatik" />
+                <button id="btn-random-code" class="btn-ghost" type="button" title="Rastgele Kod">🎲</button>
+              </div>
+            </div>
+            <label class="checkbox-row">
+              <input id="chk-initial-npcs" type="checkbox" checked />
+              <span>Atmosfer için birkaç tatlı NPC izleyici olsun</span>
+            </label>
+          </div>
+
+          <div id="mode-panel-join" class="mode-panel">
+            <p class="mode-desc">Arkadaşının paylaştığı oda kodunu girerek doğrudan aynı salona ışınlan.</p>
+            <div class="field-group">
+              <label for="input-join-code">Oda Kodu</label>
+              <input id="input-join-code" type="text" maxlength="12" placeholder="Örn: SLN04" />
+            </div>
+          </div>
+
+          <div id="mode-panel-solo" class="mode-panel">
+            <p class="mode-desc">İnternet bağlantısı gerekmeden fuayeyi, atariyi, jukebox'ı ve sinema salonunu keşfet.</p>
+            <label class="checkbox-row">
+              <input id="chk-solo-npcs" type="checkbox" checked />
+              <span>Salonda tatlı NPC izleyiciler olsun</span>
+            </label>
+          </div>
+
+          <div id="lobby-status" class="lobby-status hidden"></div>
+
+          <button id="btn-enter-cinema" class="btn-primary-gold" type="button">
+            <span>SALONA GİR</span>
+            <span class="btn-arrow">→</span>
+          </button>
+
+          <div class="controls-mini-card">
+            <div class="ctrl-item"><kbd>WASD</kbd> Yürü</div>
+            <div class="ctrl-item"><kbd>E</kbd> Otur / Etkileş</div>
+            <div class="ctrl-item"><kbd>C</kbd> Sinema Modu</div>
+            <div class="ctrl-item"><kbd>M</kbd> Sinema Kumandası</div>
+            <div class="ctrl-item"><kbd>T</kbd> Sohbet</div>
+            <div class="ctrl-item"><kbd>1-3</kbd> Mısır / Lazer</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- IN-GAME HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top Bar -->
+    <div class="hud-top">
+      <div class="hud-pill room-pill">
+        <span class="dot-live" id="conn-dot"></span>
+        <span id="hud-room-label">SALON 04</span>
+        <button id="btn-copy-invite" class="mini-pill-btn" title="Davet Linkini Kopyala">🔗 Davet</button>
+        <span class="sep">|</span>
+        <span id="hud-player-count">👥 1</span>
+      </div>
+
+      <div class="hud-center-status" id="hud-now-playing">
+        <span class="np-icon">🎬</span>
+        <span id="np-text">Perde Hazır — M ile video aç</span>
+      </div>
+
+      <div class="hud-top-actions">
+        <button id="btn-open-remote" class="hud-action-btn" title="Sinema Kumandası (M)">🎬 Kumanda <kbd>M</kbd></button>
+        <button id="btn-open-scores" class="hud-action-btn" title="Skor Tablosu (Tab)">🏆 Skorlar</button>
+        <button id="btn-cinema-mode" class="hud-action-btn hidden" title="Sinema Modu (C)">🎥 Sinema Modu <kbd>C</kbd></button>
+        <button id="btn-audio-unlock" class="hud-action-btn accent-warn hidden">🔊 Sesi Aç</button>
+      </div>
+    </div>
+
+    <!-- Crosshair & Contextual Prompt -->
+    <div id="crosshair">
+      <div class="crosshair-dot"></div>
+    </div>
+    <div id="interact-prompt" class="hidden">
+      <kbd>E</kbd> <span id="interact-text">Etkileş</span>
+    </div>
+
+    <!-- Click to resume mouse look banner (subtle) -->
+    <div id="pointer-hint" class="hidden">
+      Etrafa bakmak için sahneye tıkla • <kbd>ESC</kbd> ile imleci serbest bırak • <kbd>M</kbd> Kumanda
+    </div>
+
+    <!-- Left: Compact Chat Log + Input -->
+    <div id="chat-panel">
+      <div id="chat-messages"></div>
+      <div id="chat-input-wrap" class="hidden">
+        <input id="chat-input" type="text" maxlength="160" placeholder="Bir şey yaz... (Enter gönder, Esc kapat)" />
+      </div>
+    </div>
+
+    <!-- Bottom Center: Cinema Subtitle Bar (just like reference screenshot!) -->
+    <div id="subtitle-bar" class="hidden">
+      <span id="subtitle-sender"></span>
+      <span id="subtitle-text"></span>
+    </div>
+
+    <!-- Bottom Right: Held Item & Quick Emotes -->
+    <div id="hotbar">
+      <div class="hotbar-group">
+        <button class="slot-btn active" data-slot="1" title="Patlamış Mısır (Sol Tık: Fırlat, Q: Ye)">
+          <span class="slot-key">1</span>
+          <span class="slot-icon">🍿</span>
+          <span id="popcorn-count" class="slot-badge">15</span>
+        </button>
+        <button class="slot-btn" data-slot="2" title="Lazer Pointer (Sol Tık Basılı Tut)">
+          <span class="slot-key">2</span>
+          <span class="slot-icon">🔴</span>
+        </button>
+        <button class="slot-btn" data-slot="3" title="Eller Boş">
+          <span class="slot-key">3</span>
+          <span class="slot-icon">✋</span>
+        </button>
+      </div>
+      <div class="hotbar-sep"></div>
+      <div class="hotbar-group">
+        <button class="slot-btn emote-btn" data-emote="clap" title="Alkış (4)">
+          <span class="slot-key">4</span><span class="slot-icon">👏</span>
+        </button>
+        <button class="slot-btn emote-btn" data-emote="laugh" title="Gülme (5)">
+          <span class="slot-key">5</span><span class="slot-icon">😂</span>
+        </button>
+        <button class="slot-btn emote-btn" data-emote="shhh" title="Şşşt! (6)">
+          <span class="slot-key">6</span><span class="slot-icon">🤫</span>
+        </button>
+        <button class="slot-btn emote-btn" data-emote="tomato" title="Domates At! (7)">
+          <span class="slot-key">7</span><span class="slot-icon">🍅</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-stack"></div>
+  </div>
+
+  <!-- CINEMA REMOTE CONTROL DRAWER (M Key) -->
+  <div id="remote-modal" class="modal-backdrop hidden">
+    <div class="modal-card remote-card">
+      <div class="modal-head">
+        <div>
+          <span class="artdeco-mini">SALON 04 KONTROL</span>
+          <h2>Sinema Kumandası</h2>
+        </div>
+        <button class="btn-close-modal" data-close="remote-modal">✕</button>
+      </div>
+
+      <div class="remote-grid">
+        <!-- YouTube & Queue -->
+        <div class="remote-section">
+          <h3>📺 YouTube & Ortak Kuyruk</h3>
+          <div class="yt-input-row">
+            <input id="input-yt-url" type="text" placeholder="YouTube linki veya ID..." />
+            <button id="btn-yt-play-now" class="btn-gold-sm">Hemen Aç</button>
+            <button id="btn-yt-enqueue" class="btn-ghost-sm">+ Sıraya Ekle</button>
+          </div>
+          <div class="quick-picks">
+            <span class="qp-label">Hızlı dene:</span>
+            <button class="qp-chip" data-yt="jfKfPfyJRdk" data-title="Lofi Girl Radio">🎧 Lofi</button>
+            <button class="qp-chip" data-yt="aqz-KE-bpKQ" data-title="Big Buck Bunny 4K">🐰 Kısa Film</button>
+            <button class="qp-chip" data-yt="dQw4w9WgXcQ" data-title="Klasik Sürpriz">🕺 Klasik</button>
+          </div>
+
+          <!-- Transport Controls -->
+          <div class="transport-box">
+            <div class="transport-btns">
+              <button id="btn-play-pause" class="btn-transport">▶ Oynat / Duraklat</button>
+              <button id="btn-next-queue" class="btn-transport">⏭ Sonraki</button>
+              <button id="btn-stop-video" class="btn-transport danger">⏹ Durdur</button>
+              <button id="btn-open-rating" class="btn-transport gold">⭐ Filmi Oyla</button>
+            </div>
+            <div class="seek-row">
+              <span id="time-current">0:00</span>
+              <input id="seek-slider" type="range" min="0" max="100" value="0" />
+              <span id="time-duration">0:00</span>
+            </div>
+            <div class="volume-row">
+              <span>🔊 Perde Sesi</span>
+              <input id="volume-slider" type="range" min="0" max="100" value="70" />
+              <span id="volume-val">70%</span>
+            </div>
+          </div>
+
+          <div class="queue-header">
+            <span>Sıradaki Videolar</span>
+            <span id="queue-count" class="queue-badge">0</span>
+          </div>
+          <div id="queue-list" class="queue-list">
+            <div class="queue-empty">Kuyruk boş — yukarıdan YouTube linki ekle!</div>
+          </div>
+        </div>
+
+        <!-- Screen Share & Hall Controls -->
+        <div class="remote-section">
+          <h3>🖥️ Ekran Paylaşımı & Salon</h3>
+          <div class="screenshare-box">
+            <p class="small-note">Tarayıcı sekmesi, film oynatıcı veya tüm ekranını 3D perdeye canlı yansıt (sesiyle birlikte!).</p>
+            <div class="ss-btn-row">
+              <button id="btn-start-screenshare" class="btn-emerald">🖥️ Ekran Paylaşımını Başlat</button>
+              <button id="btn-stop-screenshare" class="btn-ghost-sm hidden">Paylaşımı Durdur</button>
+            </div>
+            <p class="drm-tip">💡 İpucu: Sekme seçerken <b>"Sekme sesini paylaş"</b> kutusunu işaretle. Netflix/Disney+ siyah görünürse tarayıcı ayarlarından <i>Donanım Hızlandırma</i>'yı kapatabilirsin.</p>
+          </div>
+
+          <div class="hall-toggles">
+            <h4>Salon Atmosferi</h4>
+            <div class="toggle-grid">
+              <button id="btn-toggle-curtains" class="toggle-tile">🎭 Perdeyi Aç / Kapat</button>
+              <button id="btn-toggle-lights" class="toggle-tile">💡 Işıkları Kıs / Aç</button>
+              <button id="btn-toggle-npcs" class="toggle-tile">🪑 NPC İzleyiciler: Açık</button>
+              <button id="btn-toggle-jukebox" class="toggle-tile">🎵 Jukebox: Değiştir</button>
+            </div>
+          </div>
+
+          <div class="room-share-box">
+            <h4>Oda Bilgisi</h4>
+            <div class="invite-row">
+              <input id="invite-link-input" type="text" readonly />
+              <button id="btn-copy-link-modal" class="btn-gold-sm">Kopyala</button>
+            </div>
+            <div id="players-roster" class="players-roster"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RETRO ARCADE OVERLAY (Foyer Arcade Cabinet) -->
+  <div id="arcade-modal" class="modal-backdrop hidden">
+    <div class="modal-card arcade-card">
+      <div class="modal-head">
+        <div>
+          <span class="artdeco-mini">FUAYE EĞLENCE KÖŞESİ</span>
+          <h2>🕹️ Retro Atari Kabini</h2>
+        </div>
+        <button class="btn-close-modal" data-close="arcade-modal">✕</button>
+      </div>
+
+      <div class="arcade-tabs">
+        <button class="arcade-tab active" data-game="snake">🐍 Mısır Yılanı</button>
+        <button class="arcade-tab" data-game="pong">🏓 Retro Pong (Bot / 2P)</button>
+      </div>
+
+      <div class="arcade-crt-frame">
+        <canvas id="arcade-canvas" width="480" height="320"></canvas>
+        <div class="crt-scanlines"></div>
+      </div>
+
+      <div class="arcade-footer">
+        <div class="arcade-score-bar">
+          <span id="arcade-status-text">Yön tuşları veya WASD ile oyna!</span>
+          <span id="arcade-score-pill" class="score-pill">Skor: 0</span>
+        </div>
+        <div class="arcade-btns">
+          <button id="btn-arcade-start" class="btn-gold-sm">▶ Başlat / Yeniden</button>
+          <button id="btn-pong-mp" class="btn-ghost-sm hidden">👥 Odada 2P Pong Başlat</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOVIE RATING & TOMATO / STAR SHOWER MODAL -->
+  <div id="rating-modal" class="modal-backdrop hidden">
+    <div class="modal-card rating-card">
+      <div class="modal-head">
+        <div>
+          <span class="artdeco-mini">SEANS DEĞERLENDİRMESİ</span>
+          <h2>🎬 Bu Gösterime Kaç Yıldız?</h2>
+        </div>
+        <button class="btn-close-modal" data-close="rating-modal">✕</button>
+      </div>
+
+      <p id="rating-movie-title" class="rating-subtitle">Son İzlenen Gösterim</p>
+
+      <div class="stars-picker" id="stars-picker">
+        <button class="star-btn" data-star="1">★</button>
+        <button class="star-btn" data-star="2">★</button>
+        <button class="star-btn" data-star="3">★</button>
+        <button class="star-btn" data-star="4">★</button>
+        <button class="star-btn" data-star="5">★</button>
+      </div>
+
+      <div class="rating-actions">
+        <button id="btn-rate-tomato" class="btn-tomato">🍅 Domates Yağdır!</button>
+        <button id="btn-rate-applause" class="btn-emerald">👏 Ayakta Alkışla!</button>
+      </div>
+
+      <div id="rating-summary" class="rating-summary">Henüz oy verilmedi.</div>
+    </div>
+  </div>
+
+  <!-- SCOREBOARD MODAL -->
+  <div id="scores-modal" class="modal-backdrop hidden">
+    <div class="modal-card scores-card">
+      <div class="modal-head">
+        <div>
+          <span class="artdeco-mini">SALON 04 LİDERLİK</span>
+          <h2>🏆 Mini Oyun Skorları</h2>
+        </div>
+        <button class="btn-close-modal" data-close="scores-modal">✕</button>
+      </div>
+      <div id="scoreboard-body" class="scoreboard-body"></div>
+    </div>
+  </div>
+
+  <!-- YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
