@@ -186,7 +186,7 @@ export function createPlayerController(camera, domElement, world, callbacks) {
     isGrounded = true;
     pos.set(unoSeat.x, unoSeat.y, unoSeat.z);
     yaw = unoSeat.yaw;
-    pitch = -0.44;
+    pitch = -0.52;
     releaseLock(); // Free cursor immediately to play UNO cards!
     callbacks.onUnoSeatChange && callbacks.onUnoSeatChange(unoSeat);
   }
@@ -233,7 +233,7 @@ export function createPlayerController(camera, domElement, world, callbacks) {
     const r = WORLD.PLAYER_RADIUS;
     const maxWorldX = WORLD.HALL_HALF_W + WORLD.SIDE_ROOM_DEPTH - r - 0.15;
     let x = THREE.MathUtils.clamp(nx, -maxWorldX, maxWorldX);
-    let z = THREE.MathUtils.clamp(nz, -8.85, WORLD.HALL_Z_MAX - r - 0.15);
+    let z = THREE.MathUtils.clamp(nz, -10.85, WORLD.HALL_Z_MAX - r - 0.15);
 
     for (const box of world.colliders) {
       const closestX = THREE.MathUtils.clamp(x, box.minX, box.maxX);
@@ -333,7 +333,7 @@ export function createPlayerController(camera, domElement, world, callbacks) {
       callbacks.onZoneChange && callbacks.onZoneChange(zone);
     }
 
-    const eyeOffset = isSeated ? WORLD.SEAT_EYE_OFFSET : WORLD.EYE_HEIGHT;
+    const eyeOffset = seatedUnoSeat ? 1.34 : isSeated ? WORLD.SEAT_EYE_OFFSET : WORLD.EYE_HEIGHT;
     const bobOffset = moving && isGrounded ? Math.sin(bobTimer) * 0.038 : 0;
     camera.position.set(pos.x, pos.y + eyeOffset + bobOffset, pos.z);
 

@@ -100,12 +100,14 @@ export function buildCinemaWorld(scene) {
     [-7.8, 2.5, -1.5], [7.8, 2.5, -1.5],
     [-7.8, 1.8, -7.2], [7.8, 1.8, -7.2],
     [0, 4.7, 1.5],
+    [0, 5.5, -2.5], [0, 5.5, 4.5],
   ];
   for (const [lx, ly, lz] of hallLightPositions) {
-    const pt = new THREE.PointLight(0xffa652, 11, 16, 1.6);
+    const isOverhead = lx === 0 && ly > 5.0;
+    const pt = new THREE.PointLight(0xffbe76, isOverhead ? 13 : 11, isOverhead ? 22 : 16, isOverhead ? 1.35 : 1.55);
     pt.position.set(lx, ly, lz);
     scene.add(pt);
-    hallLights.push({ light: pt, baseIntensity: lx === 0 ? 8.0 : 10.5 });
+    hallLights.push({ light: pt, baseIntensity: isOverhead ? 13.0 : (lx === 0 ? 8.5 : 11.0) });
   }
 
   // Dynamic bounce light from the cinema screen onto the audience
@@ -120,13 +122,17 @@ export function buildCinemaWorld(scene) {
     scene.add(pt);
   }
 
-  // Right Side Room (UNO Lounge) emerald & warm gold table lights
-  const unoSpot = new THREE.PointLight(0xffdfa8, 14, 12, 1.4);
-  unoSpot.position.set(UNO_TABLE.x, 2.15, UNO_TABLE.z);
+  // Right Side Room (UNO Lounge) balanced warm card-table lighting
+  const unoSpot = new THREE.PointLight(0xffe6ba, 8.8, 12, 1.5);
+  unoSpot.position.set(UNO_TABLE.x, 2.25, UNO_TABLE.z);
   scene.add(unoSpot);
-  const unoAmbient = new THREE.PointLight(0x3be8a4, 5.5, 13, 1.6);
+  const unoAmbient = new THREE.PointLight(0x3be8a4, 4.2, 13, 1.6);
   unoAmbient.position.set(UNO_TABLE.x, 3.2, UNO_TABLE.z);
   scene.add(unoAmbient);
+  // Subtle dynamic active-color wash directly above UNO felt table
+  const unoTableLight = new THREE.PointLight(0xe7c073, 1.6, 5.2, 1.8);
+  unoTableLight.position.set(UNO_TABLE.x, 1.45, UNO_TABLE.z);
+  scene.add(unoTableLight);
 
   // =========================================================================
   // 1. CINEMA HALL (SALON 04) ARCHITECTURE
@@ -472,6 +478,17 @@ export function buildCinemaWorld(scene) {
   stageTrim.position.set(0, -1.73, -9.4);
   hallGroup.add(stageTrim);
 
+  // 3 low carpeted stage steps along the front edge so stepping up looks natural
+  for (const sx of [-5.2, 0, 5.2]) {
+    const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 0.42), matVelvetDark);
+    stepMesh.position.set(sx, -2.125, -9.22);
+    hallGroup.add(stepMesh);
+    raycastSurfaces.push(stepMesh);
+    const stepLip = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.035, 0.04), matGold);
+    stepLip.position.set(sx, -1.995, -9.01);
+    hallGroup.add(stepLip);
+  }
+
   for (let fx = -5.4; fx <= 5.41; fx += 1.8) {
     const hood = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.2), matGold);
     hood.position.set(fx, -1.69, -9.55);
@@ -714,8 +731,8 @@ export function buildCinemaWorld(scene) {
   });
   hallGroup.add(new THREE.Points(dustGeo, dustMat));
 
-  // Stage collider so you don't clip into the screen
-  colliders.push({ minX: -WORLD.HALL_HALF_W, maxX: WORLD.HALL_HALF_W, minZ: -12.5, maxZ: -8.9 });
+  // Thin collider right at the back screen/curtains so the entire stage & front wings are walkable!
+  colliders.push({ minX: -WORLD.HALL_HALF_W, maxX: WORLD.HALL_HALF_W, minZ: -12.5, maxZ: -10.95 });
 
   // =========================================================================
   // 2. LEFT SIDE ROOM (ÇIKIŞ 02): BÜFE, ATARİ, JUKEBOX & MISIR BASKETİ
@@ -1110,9 +1127,9 @@ export function buildCinemaWorld(scene) {
     maxZ: UNO_TABLE.z + 1.15,
   });
 
-  // Dedicated anchor at exact tabletop center (14.5, 0.42, 4.6) for 3D UNO deck, discard pile & flying cards!
+  // Dedicated anchor sitting strictly flush ABOVE tableFelt top surface (world Y = 0.435)!
   const unoTableAnchor = new THREE.Group();
-  unoTableAnchor.position.set(UNO_TABLE.x, UNO_TABLE.topY, UNO_TABLE.z);
+  unoTableAnchor.position.set(UNO_TABLE.x, UNO_TABLE.topY + 0.015, UNO_TABLE.z);
   scene.add(unoTableAnchor);
 
   // 4 Plush Lounge Chairs around the UNO Table
@@ -1152,15 +1169,15 @@ export function buildCinemaWorld(scene) {
   // =========================================================================
   let targetCurtain = 0.34;
   let currentCurtain = 0.34;
-  let targetDimmer = 1.0;
-  let currentDimmer = 1.0;
+  let targetDimmer = 1.35;
+  let currentDimmer = 1.35;
   let arcadeFrameAccum = 0;
 
   function setCurtainTarget(val) {
     targetCurtain = Math.max(0, Math.min(1, val));
   }
   function setDimmerTarget(val) {
-    targetDimmer = Math.max(0.14, Math.min(1, val));
+    targetDimmer = Math.max(0.04, Math.min(1.5, val));
   }
 
   function updateSwingPortal(portal, playerPositions, dt, side) {
@@ -1189,14 +1206,14 @@ export function buildCinemaWorld(scene) {
     leftCurtain.position.x = -(outerEdge - halfSpan);
     rightCurtain.position.x = +(outerEdge - halfSpan);
 
-    // 2. Smooth house lights dimmer
-    currentDimmer += (targetDimmer - currentDimmer) * Math.min(1, dt * 1.8);
-    hemiLight.intensity = 0.34 + currentDimmer * 0.48;
+    // 2. Smooth house lights dimmer (wide dark-cinema vs bright-hall contrast!)
+    currentDimmer += (targetDimmer - currentDimmer) * Math.min(1, dt * 1.9);
+    hemiLight.intensity = 0.06 + currentDimmer * 0.82;
     for (const hl of hallLights) {
       hl.light.intensity = hl.baseIntensity * currentDimmer;
     }
     for (const m of sconceGlowMats) {
-      m.emissiveIntensity = 0.48 + currentDimmer * 1.05;
+      m.emissiveIntensity = 0.08 + currentDimmer * 1.45;
     }
 
     // 3. Vintage 35mm Projector Reels + Beam Glow
@@ -1263,6 +1280,7 @@ export function buildCinemaWorld(scene) {
     seats,
     unoSeats: UNO_SEATS,
     unoTableAnchor,
+    unoTableLight,
     interactables,
     colliders,
     raycastSurfaces,

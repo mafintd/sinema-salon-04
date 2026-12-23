@@ -57,6 +57,7 @@ npcManager.setEnabled(true);
 
 let inGame = false;
 let localProfile = { name: 'İzleyici', hairStyle: 'short', hairColor: '#1c1619', skinColor: '#e5b899', shirtColor: '#9e2a3b' };
+let localAvatar = null;
 let manualHallOverride = false;
 const remotePlayers = new Map(); // id -> { id, profile, avatar, target, seatId, unoSeatId }
 const tmpLaserOrigin = new THREE.Vector3();
@@ -72,11 +73,12 @@ screen = createCinemaScreen(webglScene, css3dLayer, shareVideoEl, {
     if (!manualHallOverride) {
       if (syncState.mode !== 'idle') {
         world.setCurtainTarget(1.0);
-        world.setDimmerTarget(0.38);
+        world.setDimmerTarget(0.08);
       } else {
         world.setCurtainTarget(0.34);
-        world.setDimmerTarget(1.0);
+        world.setDimmerTarget(1.35);
       }
+      ui && ui.updateHallToggles(npcManager.isEnabled(), audio.getJukeboxTrack().name, world.getDimmerTarget());
     }
   },
   onAutoplayBlocked: () => {
@@ -105,6 +107,7 @@ interactions = createInteractionsManager(webglScene, camera, world, screen, audi
     mp.send({ type: 'laser', active, point });
   },
   onLocalAction: (action) => {
+    if (localAvatar) localAvatar.triggerAction(action);
     mp.send({ type: 'action', action });
   },
   onBasketScored: (throwerId, throwerName) => {
@@ -184,6 +187,7 @@ function removeRemotePlayer(id, profile) {
   if (rp.unoSeatId) {
     const us = world.unoSeats.find((s) => s.id === rp.unoSeatId);
     if (us && us.occupiedBy === id) us.occupiedBy = null;
+    if (uno) uno.convertPlayerToBot(id);
   }
   webglScene.remove(rp.avatar.root);
   remotePlayers.delete(id);
@@ -210,6 +214,7 @@ function assignRemoteUnoSeat(rp, newUnoSeatId) {
   if (rp.unoSeatId) {
     const oldSeat = world.unoSeats.find((s) => s.id === rp.unoSeatId);
     if (oldSeat && oldSeat.occupiedBy === rp.id) oldSeat.occupiedBy = null;
+    if (!newUnoSeatId && uno) uno.convertPlayerToBot(rp.id);
   }
   rp.unoSeatId = newUnoSeatId;
   if (newUnoSeatId) {
@@ -240,7 +245,7 @@ mp = createMultiplayerManager({
       world.setDimmerTarget(snap.hall.dimmer);
       npcManager.setEnabled(snap.hall.npcs);
       const track = audio.setJukeboxTrack(snap.hall.jukeboxTrack ?? 0);
-      ui.updateHallToggles(npcManager.isEnabled(), track.name);
+      ui.updateHallToggles(npcManager.isEnabled(), track.name, world.getDimmerTarget());
     }
     if (snap.scores) minigames.applyScoresSnapshot(snap.scores);
     if (snap.uno && uno) uno.applySnapshot(snap.uno);
@@ -320,7 +325,7 @@ mp = createMultiplayerManager({
         if (typeof msg.dimmer === 'number') world.setDimmerTarget(msg.dimmer);
         if (typeof msg.npcs === 'boolean') npcManager.setEnabled(msg.npcs);
         if (typeof msg.jukeboxTrack === 'number') audio.setJukeboxTrack(msg.jukeboxTrack);
-        ui.updateHallToggles(npcManager.isEnabled(), audio.getJukeboxTrack().name);
+        ui.updateHallToggles(npcManager.isEnabled(), audio.getJukeboxTrack().name, world.getDimmerTarget());
         break;
       case 'score_event':
         minigames.recordScore(msg.senderId, msg.name, msg.field, msg.value, msg.isMax);
@@ -356,7 +361,7 @@ mp = createMultiplayerManager({
 // =========================================================================
 // 8. 3D MULTIPLAYER UNO MANAGER (Right Side Room — ÇIKIŞ 06)
 // =========================================================================
-uno = createUnoManager(world.unoTableAnchor, audio, mp, {
+uno = createUnoManager(world.unoTableAnchor, world.unoTableLight, audio, mp, {
   getLocalName: () => localProfile.name,
   onStandUp: () => player.standUp(),
   onUnoCall: () => {
@@ -396,6 +401,7 @@ function triggerLocalEmote(emote) {
     if (data) mp.send({ type: 'projectile', ...data, author: localProfile.name });
     return;
   }
+  if (localAvatar) localAvatar.triggerEmote(emote);
   if (emote === 'clap') {
     audio.playApplause();
     npcManager.reactAll('clap');
@@ -444,8 +450,11 @@ player = createPlayerController(camera, webglRenderer.domElement, world, {
     audio.playSit();
     uno.setLocalSeat(unoSeat);
     ui.updateUnoSeatUI(unoSeat);
+    if (localAvatar) localAvatar.setHeldSlot(unoSeat ? 'cards' : interactions.getActiveSlot());
     if (unoSeat) {
-      ui.showToast(`🃏 UNO Masası (${unoSeat.id}) — Kartlarını tıkla, E/Space ile kalk!`, 'emerald');
+      ui.showToast(`🃏 UNO Masası (${unoSeat.id}) — Kartı sürükleyip at veya tıkla!`, 'emerald');
+    } else if (mp.isHost()) {
+      uno.convertPlayerToBot(mp.getMyId());
     }
   },
   onCinemaModeChange: (inMode) => {
@@ -513,8 +522,12 @@ ui = createUIManager({
 
     minigames.ensureScore(mp.getMyId(), profile.name);
     minigames.renderScoreboard();
+    if (localAvatar) webglScene.remove(localAvatar.root);
+    localAvatar = createAvatarMesh(profile, 'local', { firstPersonLocal: true });
+    localAvatar.setHeldSlot(interactions.getActiveSlot());
+    webglScene.add(localAvatar.root);
     const track = audio.setJukeboxTrack(0);
-    ui.updateHallToggles(npcManager.isEnabled(), track.name);
+    ui.updateHallToggles(npcManager.isEnabled(), track.name, world.getDimmerTarget());
     ui.updateRoomInfo(mp.getMode(), mp.getRoomCode(), mp.getInviteUrl(), mp.getRoster());
     inGame = true;
     ui.addChatMessage('', '🎬 SALON 04\'e hoş geldin! Sol ÇIKIŞ 02: Büfe & Atari • Sağ ÇIKIŞ 06: UNO Salonu • M: Kumanda • Space: Zıpla', '#2ee8a5', true);
@@ -531,7 +544,10 @@ ui = createUIManager({
     ui.addChatMessage(localProfile.name, text, localProfile.shirtColor || '#e7c073');
     mp.send({ type: 'chat', author: localProfile.name, text, color: localProfile.shirtColor });
   },
-  onSelectSlot: (slot) => interactions.setActiveSlot(slot),
+  onSelectSlot: (slot) => {
+    interactions.setActiveSlot(slot);
+    if (localAvatar && !player.getSeatedUnoSeat()) localAvatar.setHeldSlot(slot);
+  },
   onEatPopcorn: () => interactions.eatLocalPopcorn(),
   onTriggerEmote: (emote) => triggerLocalEmote(emote),
   onToggleCinemaMode: () => player.toggleCinemaMode(),
@@ -631,20 +647,21 @@ ui = createUIManager({
   },
   onToggleLights: () => {
     manualHallOverride = true;
-    const next = world.getDimmerTarget() > 0.6 ? 0.36 : 1.0;
+    const next = world.getDimmerTarget() > 0.45 ? 0.08 : 1.35;
     world.setDimmerTarget(next);
+    ui.updateHallToggles(npcManager.isEnabled(), audio.getJukeboxTrack().name, next);
     mp.send({ type: 'hall_state', dimmer: next });
   },
   onToggleNpcs: () => {
     const next = !npcManager.isEnabled();
     npcManager.setEnabled(next);
-    ui.updateHallToggles(next, audio.getJukeboxTrack().name);
+    ui.updateHallToggles(next, audio.getJukeboxTrack().name, world.getDimmerTarget());
     mp.send({ type: 'hall_state', npcs: next });
   },
   onCycleJukebox: () => {
     const nextIdx = audio.getJukeboxTrack().id + 1;
     const track = audio.setJukeboxTrack(nextIdx);
-    ui.updateHallToggles(npcManager.isEnabled(), track.name);
+    ui.updateHallToggles(npcManager.isEnabled(), track.name, world.getDimmerTarget());
     mp.send({ type: 'hall_state', jukeboxTrack: track.id });
     ui.showToast(`🎵 Jukebox: ${track.name}`, 'emerald');
   },
@@ -698,6 +715,47 @@ function animate(now) {
 
     interactions.update(dt, elapsed, pState.moving, headTargets);
     audio.updateSpatial(pState.x, screen.isMovieActive());
+
+    // Update first-person self body (legs, sneakers, hoodie & visible emote hands!)
+    if (localAvatar) {
+      const showSelf = !pState.cinemaMode;
+      localAvatar.root.visible = showSelf;
+
+      const isSeatedAny = !!(pState.seatedSeatId || pState.seatedUnoSeatId);
+      const isEmotingNow = localAvatar.isEmoting();
+      // Hide camera viewmodel during emotes or UNO seating so your own real 3D hands show cleanly!
+      interactions.setViewmodelSuppressed(isEmotingNow || !!pState.seatedUnoSeatId);
+      // Avoid double popcorn bucket when camera viewmodel is visible in normal standing/walking view
+      localAvatar.setRightPropVisible(isEmotingNow || !!pState.seatedUnoSeatId);
+
+      let targetBodyYaw = pState.yaw;
+      if (pState.seatedSeatId) targetBodyYaw = 0;
+      else if (pState.seatedUnoSeatId) {
+        const us = world.unoSeats.find((s) => s.id === pState.seatedUnoSeatId);
+        if (us) targetBodyYaw = us.yaw;
+      }
+
+      if (isSeatedAny) {
+        localAvatar.root.position.set(pState.x, pState.y, pState.z);
+      } else {
+        // Shift torso slightly behind the eye so downward pitch shows legs/shoes cleanly without clipping
+        const backOffset = 0.19;
+        localAvatar.root.position.set(
+          pState.x + Math.sin(pState.yaw) * backOffset,
+          pState.y,
+          pState.z + Math.cos(pState.yaw) * backOffset
+        );
+      }
+      localAvatar.root.rotation.y = targetBodyYaw;
+      localAvatar.updatePose(dt, elapsed, {
+        seated: isSeatedAny,
+        moving: pState.moving,
+        inAir: pState.inAir,
+        laserActive: interactions.isHoldingLaser(),
+        headPitch: pState.pitch,
+        headYawOffset: 0,
+      });
+    }
 
     if (now - lastTimeBarUpdate > 250) {
       lastTimeBarUpdate = now;

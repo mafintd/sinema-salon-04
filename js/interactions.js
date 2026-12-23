@@ -332,8 +332,21 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
     }
   }
 
+  let inCinemaModeFlag = false;
+  let vmSuppressedFlag = false;
+
+  function applyVMVisibility() {
+    viewmodelRoot.visible = !inCinemaModeFlag && !vmSuppressedFlag;
+  }
+
   function setCinemaMode(inCinemaMode) {
-    viewmodelRoot.visible = !inCinemaMode;
+    inCinemaModeFlag = !!inCinemaMode;
+    applyVMVisibility();
+  }
+
+  function setViewmodelSuppressed(suppressed) {
+    vmSuppressedFlag = !!suppressed;
+    applyVMVisibility();
   }
 
   const laserRay = new THREE.Raycaster();
@@ -517,6 +530,7 @@ export function createInteractionsManager(scene, camera, world, screen, audio, c
     setRemoteLaser,
     triggerScreenShower,
     setCinemaMode,
+    setViewmodelSuppressed,
     update,
   };
 }

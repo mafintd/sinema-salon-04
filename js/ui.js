@@ -529,14 +529,10 @@ export function createUIManager(callbacks) {
     }
   }
 
-  function updateInteractPrompt(interactData, seatedSeat) {
+  function updateInteractPrompt(interactData, _seatedSeat) {
     if (interactData) {
       crosshair.classList.add('interactive');
       interactText.textContent = interactData.label;
-      interactPrompt.classList.remove('hidden');
-    } else if (seatedSeat) {
-      crosshair.classList.remove('interactive');
-      interactText.textContent = `Koltuk ${seatedSeat.id} • [C] Sinema Modu • [Space/E] Kalk`;
       interactPrompt.classList.remove('hidden');
     } else {
       crosshair.classList.remove('interactive');
@@ -544,9 +540,12 @@ export function createUIManager(callbacks) {
     }
   }
 
-  function updateHallToggles(npcsOn, trackName) {
+  function updateHallToggles(npcsOn, trackName, dimmerVal) {
     btnToggleNpcs.textContent = `🪑 NPC İzleyiciler: ${npcsOn ? 'Açık' : 'Kapalı'}`;
     btnToggleJukebox.textContent = `🎵 Jukebox: ${trackName}`;
+    if (typeof dimmerVal === 'number') {
+      btnToggleLights.textContent = dimmerVal < 0.4 ? '💡 Işıklar: Kısık' : '💡 Işıklar: Açık';
+    }
   }
 
   function updateLockUI(isLocked) {
@@ -563,8 +562,12 @@ export function createUIManager(callbacks) {
   }
 
   function updateSeatUI(seat) {
+    document.body.classList.toggle('cinema-seated', !!seat);
     btnCinemaMode.classList.toggle('hidden', !seat);
-    if (!seat) {
+    if (seat) {
+      interactPrompt.classList.add('hidden');
+      crosshair.classList.remove('interactive');
+    } else {
       document.body.classList.remove('cinema-mode');
       btnCinemaMode.classList.remove('active');
     }

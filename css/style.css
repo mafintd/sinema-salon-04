@@ -1356,25 +1356,218 @@ input[type="range"] {
 }
 
 /* =========================================================
-   NON-BLOCKING 3D UNO TABLETOP HUD
+   CINEMA SEATED CLEAN VIEW (No center prompt / crosshair)
    ========================================================= */
+body.cinema-seated #crosshair:not(.interactive) {
+  opacity: 0;
+}
+
+/* =========================================================
+   UBISOFT-UNO-STYLE 3D TABLETOP HUD
+   ========================================================= */
+#uno-seats-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.uno-corner-badge {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: rgba(14, 18, 22, 0.84);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.uno-corner-badge.active-turn {
+  border-color: #ffd54a;
+  box-shadow: 0 0 24px rgba(255, 213, 74, 0.65);
+  transform: scale(1.06);
+}
+
+.uno-corner-badge.pos-top-left     { top: 72px; left: 22px; }
+.uno-corner-badge.pos-top-right    { top: 72px; right: 22px; }
+.uno-corner-badge.pos-bottom-left  { bottom: 262px; left: 22px; }
+.uno-corner-badge.pos-bottom-right { bottom: 262px; right: 22px; }
+
+.ucb-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
+.ucb-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff6ea;
+}
+
+.ucb-count {
+  font-size: 11.5px;
+  color: #d6e4dc;
+}
+
+.ucb-count b {
+  color: #ff6b6b;
+}
+
+#uno-callout {
+  position: fixed;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  pointer-events: none;
+  padding: 12px 28px;
+  border-radius: 999px;
+  background: rgba(14, 10, 18, 0.92);
+  border: 3px solid var(--gold);
+  font-family: 'Cinzel', 'Segoe UI', sans-serif;
+  font-size: clamp(20px, 3vw, 30px);
+  font-weight: 800;
+  color: #fffaf0;
+  letter-spacing: 0.08em;
+}
+
+#uno-callout.pop {
+  animation: unoPop 0.35s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+@keyframes unoPop {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.55); }
+  100% { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+
+#uno-drop-zone {
+  position: fixed;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 26;
+  pointer-events: none;
+  padding: 20px 44px;
+  border-radius: 22px;
+  border: 3px dashed rgba(255, 224, 130, 0.72);
+  background: rgba(16, 26, 22, 0.55);
+  color: #ffe8a3;
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  transition: all 0.14s;
+}
+
+#uno-drop-zone.hot {
+  border-color: #38e37c;
+  background: rgba(29, 168, 75, 0.42);
+  color: #fff;
+  transform: translate(-50%, -50%) scale(1.08);
+  box-shadow: 0 0 40px rgba(56, 227, 124, 0.55);
+}
+
+/* 4-Wedge Wild Color Wheel (Inspired by Ubisoft UNO!) */
+#uno-color-wheel {
+  position: fixed;
+  top: 44%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 42;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  background: rgba(12, 12, 18, 0.88);
+  border: 2px solid var(--gold);
+  border-radius: 24px;
+  padding: 18px 26px 22px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.82);
+}
+
+.ucw-title {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--gold);
+}
+
+.ucw-pie {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 5px solid #fffaf0;
+  box-shadow: 0 0 32px rgba(255, 255, 255, 0.22);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.uno-wedge {
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  transition: transform 0.14s, filter 0.14s;
+}
+.uno-wedge.red    { background: radial-gradient(circle at 100% 100%, #ff5c62, #d41e26); }
+.uno-wedge.blue   { background: radial-gradient(circle at 0% 100%, #42a6ff, #075db0); }
+.uno-wedge.green  { background: radial-gradient(circle at 100% 0%, #3de680, #168c3d); }
+.uno-wedge.yellow { background: radial-gradient(circle at 0% 0%, #ffe654, #d49f08); }
+
+.uno-wedge:hover {
+  filter: brightness(1.22);
+  transform: scale(1.06);
+  z-index: 2;
+}
+
+.ucw-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #141118;
+  border: 4px solid #fffaf0;
+  color: #ffdf4d;
+  font-size: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 3;
+}
+
 #uno-hud {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  bottom: 10px;
   transform: translateX(-50%);
-  width: min(860px, 94vw);
+  width: min(920px, 96vw);
   z-index: 28;
   pointer-events: auto;
-  background: rgba(16, 26, 22, 0.9);
-  border: 1px solid rgba(231, 192, 115, 0.45);
-  border-radius: 16px;
-  padding: 12px 14px;
-  backdrop-filter: blur(10px);
+  background: linear-gradient(180deg, rgba(16, 26, 22, 0.65), rgba(10, 16, 14, 0.94));
+  border: 1px solid rgba(231, 192, 115, 0.4);
+  border-radius: 20px;
+  padding: 10px 14px 8px;
+  backdrop-filter: blur(8px);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
 .uno-top-row {
@@ -1395,133 +1588,138 @@ input[type="range"] {
 }
 
 .uno-color-dot {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
   border: 2px solid #fff;
   background: var(--gold);
-  box-shadow: 0 0 10px rgba(255, 255, 255, 0.4);
 }
 
-.uno-players-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.uno-pchip {
-  font-size: 11.5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #dce9e2;
-}
-
-.uno-pchip.turn {
-  background: rgba(46, 232, 165, 0.24);
-  border-color: var(--emerald);
-  color: #fff;
-  box-shadow: 0 0 10px rgba(46, 232, 165, 0.35);
+.uno-dir-badge {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--gold);
+  line-height: 1;
 }
 
 .uno-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
+.uno-draw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(231, 192, 115, 0.48);
+  color: #fff6e8;
+  padding: 4px 11px 4px 5px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.uno-draw-chip img {
+  width: 24px;
+  height: 36px;
+  border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.uno-draw-chip:hover:not(:disabled) {
+  border-color: var(--emerald);
+  background: rgba(46, 232, 165, 0.18);
+}
+
 .uno-actions button:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
 .pulse-uno {
-  animation: pulseWarn 0.9s infinite;
+  animation: pulseWarn 0.85s infinite;
 }
 
-.uno-color-picker {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.45);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.uno-color-btn {
-  border: 2px solid #fff;
-  border-radius: 8px;
-  padding: 6px 14px;
-  color: #fff;
-  font-weight: 700;
-  cursor: pointer;
-}
-.uno-color-btn.red { background: #e03939; }
-.uno-color-btn.blue { background: #2d7ae5; }
-.uno-color-btn.green { background: #20a862; }
-.uno-color-btn.yellow { background: #d4a619; color: #191008; }
-
+/* Curved Overlapping Authentic UNO Card Fan */
 .uno-hand {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 6px 4px 2px;
-  min-height: 76px;
+  padding: 24px 16px 8px;
+  min-height: 132px;
+  overflow: visible;
 }
 
 .uno-empty-hint {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 13.5px;
   align-self: center;
 }
 
-.uno-card {
-  width: 52px;
-  height: 76px;
-  border-radius: 9px;
-  border: 3px solid #faf5eb;
-  color: #fff;
-  font-weight: 900;
-  font-size: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.uno-real-card {
+  position: relative;
+  width: 78px;
+  height: 117px;
+  margin: 0 -11px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: 10px;
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.62;
   flex-shrink: 0;
-  transition: transform 0.14s, opacity 0.14s, box-shadow 0.14s;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+  transform: translateY(var(--base-y, 0px)) rotate(var(--base-rot, 0deg));
+  transition: transform 0.16s cubic-bezier(0.22, 1.3, 0.36, 1), opacity 0.14s, filter 0.14s;
+  touch-action: none;
 }
 
-.uno-card.red { background: linear-gradient(155deg, #f04848, #b82323); }
-.uno-card.blue { background: linear-gradient(155deg, #3e8eff, #1e5cb3); }
-.uno-card.green { background: linear-gradient(155deg, #2ecc7a, #17824a); }
-.uno-card.yellow { background: linear-gradient(155deg, #ffd13b, #c99610); color: #221406; text-shadow: none; }
-.uno-card.wild { background: conic-gradient(#e03939 0 90deg, #2d7ae5 90deg 180deg, #20a862 180deg 270deg, #e8b923 270deg 360deg); }
+.uno-real-card img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 10px;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+}
 
-.uno-card.playable {
+.uno-real-card.playable {
   opacity: 1;
-  cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: grab;
+  filter: drop-shadow(0 0 10px rgba(255, 224, 120, 0.45));
 }
 
-.uno-card.playable:hover {
-  transform: translateY(-10px) scale(1.06);
-  box-shadow: 0 12px 24px rgba(255, 224, 130, 0.45);
+.uno-real-card.playable:hover {
+  transform: translateY(-28px) rotate(0deg) scale(1.14);
+  z-index: 60 !important;
+  filter: drop-shadow(0 12px 24px rgba(255, 224, 120, 0.72));
 }
 
-body.uno-seated #hotbar {
-  display: none;
+.uno-drag-ghost {
+  position: fixed;
+  width: 92px;
+  height: 138px;
+  transform: translate(-50%, -50%) scale(1.08);
+  pointer-events: none;
+  z-index: 999;
+  padding: 0;
+  border: none;
+  background: transparent;
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.75));
 }
 
-body.uno-seated #crosshair {
+.uno-drag-ghost img {
+  width: 100%;
+  height: 100%;
+  border-radius: 11px;
+}
+
+body.uno-seated #hotbar,
+body.uno-seated #crosshair,
+body.uno-seated #chat-panel {
   display: none;
 }
 

@@ -53,7 +53,8 @@ function createTextSprite(text, opts = {}) {
   return { sprite, setText };
 }
 
-export function createAvatarMesh(profile = {}, id = 'player') {
+export function createAvatarMesh(profile = {}, id = 'player', opts = {}) {
+  const firstPersonLocal = !!opts.firstPersonLocal;
   const root = new THREE.Group();
   const skinMat = new THREE.MeshStandardMaterial({
     color: profile.skinColor || '#e5b899',
@@ -145,6 +146,7 @@ export function createAvatarMesh(profile = {}, id = 'player') {
 
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.14, 8), skinMat);
   neck.position.set(0, 1.24, 0);
+  if (firstPersonLocal) neck.visible = false;
   bodyGroup.add(neck);
 
   // =========================================================================
@@ -235,11 +237,19 @@ export function createAvatarMesh(profile = {}, id = 'player') {
   propAnchor.add(cardsProp);
 
   let currentHeldSlot = 1;
+  let rightPropVisible = true;
+  function applyPropVisibility() {
+    popcornProp.visible = rightPropVisible && currentHeldSlot === 1;
+    laserProp.visible = rightPropVisible && currentHeldSlot === 2;
+    cardsProp.visible = rightPropVisible && currentHeldSlot === 'cards';
+  }
   function setHeldSlot(slot) {
     currentHeldSlot = slot;
-    popcornProp.visible = slot === 1;
-    laserProp.visible = slot === 2;
-    cardsProp.visible = slot === 'cards';
+    applyPropVisibility();
+  }
+  function setRightPropVisible(v) {
+    rightPropVisible = !!v;
+    applyPropVisibility();
   }
   setHeldSlot(1);
 
@@ -253,11 +263,12 @@ export function createAvatarMesh(profile = {}, id = 'player') {
   // =========================================================================
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 1.48, 0);
+  if (firstPersonLocal) headGroup.visible = false;
   bodyGroup.add(headGroup);
 
   const headMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.265, 1), skinMat);
   headMesh.scale.set(1.0, 1.05, 0.96);
-  headMesh.userData = { hitTargetId: id, hitTargetName: profile.name || 'İzleyici' };
+  headMesh.userData = firstPersonLocal ? {} : { hitTargetId: id, hitTargetName: profile.name || 'İzleyici' };
   headGroup.add(headMesh);
 
   // Cute ears
@@ -358,6 +369,7 @@ export function createAvatarMesh(profile = {}, id = 'player') {
     font: 'bold 34px "Segoe UI", sans-serif',
   });
   nameTag.sprite.position.set(0, 2.04, 0);
+  if (firstPersonLocal) nameTag.sprite.visible = false;
   bodyGroup.add(nameTag.sprite);
 
   const speechBubble = createTextSprite('', {
@@ -388,6 +400,7 @@ export function createAvatarMesh(profile = {}, id = 'player') {
   let blinkTimer = 1.5 + Math.random() * 3.5;
 
   function showSpeech(msg) {
+    if (firstPersonLocal) return;
     speechBubble.setText(msg);
     speechTimer = 4.8;
   }
@@ -395,11 +408,13 @@ export function createAvatarMesh(profile = {}, id = 'player') {
   function triggerEmote(type) {
     activeEmote = type;
     emoteTimer = type === 'dance' ? 4.0 : type === 'wave' ? 2.8 : 2.4;
-    const iconMap = {
-      clap: '👏', laugh: '😂', shhh: '🤫', tomato: '🍅',
-      star: '⭐', wave: '👋', dance: '💃', uno: '🃏',
-    };
-    emoteBubble.setText(iconMap[type] || '✨');
+    if (!firstPersonLocal) {
+      const iconMap = {
+        clap: '👏', laugh: '😂', shhh: '🤫', tomato: '🍅',
+        star: '⭐', wave: '👋', dance: '💃', uno: '🃏',
+      };
+      emoteBubble.setText(iconMap[type] || '✨');
+    }
   }
 
   function triggerAction(type) {
@@ -545,6 +560,17 @@ export function createAvatarMesh(profile = {}, id = 'player') {
     rightArm.rotation.x += (rArmX - rightArm.rotation.x) * smooth;
     rightArm.rotation.z += (rArmZ - rightArm.rotation.z) * smooth;
 
+    // On first-person self-body, bring shoulders slightly up & forward during emotes so hands are clearly visible!
+    if (firstPersonLocal) {
+      const liftArms = emoteTimer > 0 && activeEmote !== 'tomato';
+      const targetArmY = liftArms ? 1.28 : 1.12;
+      const targetArmZ = liftArms ? -0.22 : 0;
+      leftArm.position.y += (targetArmY - leftArm.position.y) * smooth;
+      rightArm.position.y += (targetArmY - rightArm.position.y) * smooth;
+      leftArm.position.z += (targetArmZ - leftArm.position.z) * smooth;
+      rightArm.position.z += (targetArmZ - rightArm.position.z) * smooth;
+    }
+
     bodyGroup.position.y = bodyY;
     bodyGroup.rotation.z += (bodyTiltZ - bodyGroup.rotation.z) * smooth;
     bodyGroup.rotation.y += (bodyRotY - bodyGroup.rotation.y) * smooth;
@@ -559,6 +585,7 @@ export function createAvatarMesh(profile = {}, id = 'player') {
   }
 
   function setCinemaModeVisibility(inCinemaMode) {
+    if (firstPersonLocal) return;
     nameTag.sprite.visible = !inCinemaMode;
   }
 
@@ -569,6 +596,8 @@ export function createAvatarMesh(profile = {}, id = 'player') {
     triggerEmote,
     triggerAction,
     setHeldSlot,
+    setRightPropVisible,
+    isEmoting: () => emoteTimer > 0,
     getLaserTipWorldPos,
     updatePose,
     setCinemaModeVisibility,

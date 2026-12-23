@@ -224,27 +224,41 @@
       </div>
     </div>
 
+    <!-- Corner UNO Player Badges & Dramatic Callouts -->
+    <div id="uno-seats-overlay" class="hidden"></div>
+    <div id="uno-callout" class="hidden"></div>
+    <div id="uno-drop-zone" class="hidden">🃏 Kartı Buraya Bırak!</div>
+
+    <!-- Glowing 4-Wedge Wild Color Wheel -->
+    <div id="uno-color-wheel" class="hidden">
+      <div class="ucw-title">RENK SEÇ</div>
+      <div class="ucw-pie">
+        <button class="uno-wedge red" data-color="red" type="button" title="Kırmızı"></button>
+        <button class="uno-wedge blue" data-color="blue" type="button" title="Mavi"></button>
+        <button class="uno-wedge green" data-color="green" type="button" title="Yeşil"></button>
+        <button class="uno-wedge yellow" data-color="yellow" type="button" title="Sarı"></button>
+        <div class="ucw-hub">★</div>
+      </div>
+    </div>
+
     <!-- Non-blocking Bottom UNO Card Table HUD (shown while seated at UNO table) -->
     <div id="uno-hud" class="hidden">
       <div class="uno-top-row">
         <div class="uno-status-wrap">
           <span id="uno-active-color" class="uno-color-dot"></span>
+          <span id="uno-dir-badge" class="uno-dir-badge">↻</span>
           <span id="uno-status-text">UNO Masası Hazır</span>
         </div>
-        <div id="uno-players-strip" class="uno-players-strip"></div>
         <div class="uno-actions">
-          <button id="btn-uno-start" class="btn-gold-sm" type="button">▶ Başlat (Botlarla / Oyuncularla)</button>
-          <button id="btn-uno-draw" class="btn-ghost-sm" type="button" disabled>🃏 Kart Çek</button>
+          <button id="btn-uno-start" class="btn-gold-sm" type="button">▶ Başlat</button>
+          <button id="btn-uno-draw" class="uno-draw-chip" type="button" disabled>
+            <img id="uno-draw-img" alt="UNO Deste" />
+            <span>Kart Çek</span>
+          </button>
+          <button id="btn-uno-pass" class="btn-ghost-sm hidden" type="button">⏭ Pas Geç</button>
           <button id="btn-uno-call" class="btn-tomato" type="button">UNO!</button>
           <button id="btn-uno-stand" class="btn-ghost-sm" type="button">Kalk (E)</button>
         </div>
-      </div>
-      <div id="uno-color-picker" class="uno-color-picker hidden">
-        <span>Renk Seç:</span>
-        <button class="uno-color-btn red" data-color="red" type="button">Kırmızı</button>
-        <button class="uno-color-btn blue" data-color="blue" type="button">Mavi</button>
-        <button class="uno-color-btn green" data-color="green" type="button">Yeşil</button>
-        <button class="uno-color-btn yellow" data-color="yellow" type="button">Sarı</button>
       </div>
       <div id="uno-hand" class="uno-hand"></div>
     </div>

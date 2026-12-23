@@ -85,6 +85,12 @@ export function buildSeatList() {
 
 function getHallFloorHeight(x, z) {
   if (z >= 6.8) return 0.0;
+  // Walkable burgundy stage + smooth step-up ramp along front edge (|x| <= 7.45)
+  if (z <= -9.0 && Math.abs(x) <= 7.45) {
+    if (z <= -9.45) return -1.74;
+    const t = (-9.0 - z) / (-9.0 - (-9.45));
+    return -2.25 + (0.51 * Math.max(0, Math.min(1, t)));
+  }
   if (z <= -4.1) return -2.25;
 
   // Left & Right side walking aisles -> smooth walkable ramps!
